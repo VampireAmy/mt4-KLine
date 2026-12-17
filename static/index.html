@@ -125,25 +125,36 @@
         display: flex;
         gap: 6px;
         align-items: center;
-        cursor: pointer;
         padding: 1px 5px;
         border-radius: 4px;
         user-select: none;
       }
-      #ind .row:hover {
+      #ind .visibility {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 3px 0 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+      }
+      #ind .visibility:hover {
         background: var(--bt);
       }
       #ind .ic {
-        opacity: 0.6;
         display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        background: var(--bt);
+        border: 1px solid var(--bd);
+        border-radius: 4px;
       }
-      .off .ic {
-        opacity: 0.45;
+      #ind .off .ic {
+        opacity: 0.65;
       }
-      #ind .row:hover .ic {
-        opacity: 1;
-      }
-      #ind .off span {
+      #ind .off .indicator-name {
         opacity: 0.4;
         text-decoration: line-through;
       }
@@ -175,8 +186,7 @@
         font-size: 10px;
       }
       #ind .chev {
-        padding: 0 7px;
-        line-height: 16px;
+        padding: 1px 6px;
         margin-top: 2px;
         background: var(--bg);
         opacity: 0.85;
@@ -4324,6 +4334,13 @@
       let indicatorsCollapsed = LS.get('indicators-collapsed', 'false') === 'true';
       let indicatorEditor = null;
 
+      function indicatorEye(visible) {
+        const eye = visible
+          ? '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>'
+          : '<path d="M3 3l18 18M9.5 6.3A11 11 0 0 1 12 6c6.4 0 10 6 10 6a15 15 0 0 1-3 3.3M6 7.9A15 15 0 0 0 2 12s3.6 6 10 6a11 11 0 0 0 4-.8"/>';
+        return `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${eye}</svg>`;
+      }
+
       function drawInd() {
         const rows = indicatorsCollapsed
           ? ''
@@ -4336,17 +4353,17 @@
                   ? '<button data-edit="' + key + '" aria-label="' + name + ' settings">⚙</button>'
                   : '';
               return `<div class="row${visible ? '' : ' off'}"${title}>
-                <button data-vis="${key}" aria-label="Toggle ${name}" aria-pressed="${Boolean(VIS[key])}">${visible ? '●' : '○'}</button>
-                <span>${name}</span>${settings}
+                <button type="button" class="visibility" data-vis="${key}" aria-pressed="${Boolean(VIS[key])}">
+                  <span class="ic">${indicatorEye(visible)}</span><span class="indicator-name">${name}</span>
+                </button>${settings}
               </div>`;
             }).join('');
-        $('ind').innerHTML =
-          rows +
-          '<button id="chv" class="chev" aria-expanded="' +
-          !indicatorsCollapsed +
-          '">' +
-          (indicatorsCollapsed ? 'Show indicators' : 'Hide indicators') +
-          '</button>';
+        const disclosureLabel = indicatorsCollapsed ? 'Show indicators' : 'Hide indicators';
+        const chevron = indicatorsCollapsed ? 'm3 5 4 4 4-4' : 'm3 9 4-4 4 4';
+        $('ind').innerHTML = `${rows}
+          <button type="button" id="chv" class="chev icon-button" aria-expanded="${!indicatorsCollapsed}" aria-label="${disclosureLabel}" title="${disclosureLabel}">
+            <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${chevron}"/></svg>
+          </button>`;
         if (indicatorsCollapsed || !indicatorEditor) return;
         const panel = document.createElement('div');
         panel.className = 'wme';
@@ -4395,8 +4412,14 @@
           indicatorsCollapsed = !indicatorsCollapsed;
           LS.set('indicators-collapsed', String(indicatorsCollapsed));
           drawInd();
-        } else if (button.dataset.vis) toggleVis(button.dataset.vis);
-        else if (button.dataset.edit) {
+          $('chv').focus({ preventScroll: true });
+        } else if (button.dataset.vis) {
+          const key = button.dataset.vis;
+          toggleVis(key);
+          $('ind')
+            .querySelector('[data-vis="' + key + '"]')
+            ?.focus({ preventScroll: true });
+        } else if (button.dataset.edit) {
           indicatorEditor = indicatorEditor === button.dataset.edit ? null : button.dataset.edit;
           drawInd();
           $('ind').querySelector('input')?.focus();
