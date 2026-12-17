@@ -21,6 +21,7 @@ import json
 import os
 from bisect import bisect_left
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -29,8 +30,45 @@ from fastapi.staticfiles import StaticFiles
 
 PERIODS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600, "H4": 14400, "D1": 86400}
 MAX_BARS = 300_000
-DATA_DIR = "/mnt/program_files/KLineCharts"
-STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+PROJECT_DIR = Path(__file__).resolve().parent
+EXPORT_SUBDIR = Path("MQL4/Files/kline")
+TERMINAL_SUBDIR = Path("MetaQuotes/Terminal")
+STATIC_DIR = PROJECT_DIR / "static"
+
+
+def find_data_dir():
+    candidates = [Path.cwd() / EXPORT_SUBDIR, PROJECT_DIR / EXPORT_SUBDIR]
+
+    if appdata := os.environ.get("APPDATA"):
+        terminals = Path(appdata) / TERMINAL_SUBDIR
+        candidates.extend(root / EXPORT_SUBDIR for root in sorted(terminals.glob("*")))
+
+    for name in ("ProgramFiles(x86)", "ProgramFiles", "ProgramW6432"):
+        if program_files := os.environ.get(name):
+            candidates.extend(root / EXPORT_SUBDIR for root in sorted(Path(program_files).glob("*")))
+
+    prefixes = [Path.home() / ".mt4", Path.home() / ".wine"]
+    if prefix := os.environ.get("WINEPREFIX"):
+        prefixes.insert(0, Path(prefix).expanduser())
+
+    for prefix in prefixes:
+        drive = prefix / "drive_c"
+        for pattern in ("users/*/AppData/Roaming/MetaQuotes/Terminal/*", "Program Files*/*"):
+            candidates.extend(root / EXPORT_SUBDIR for root in sorted(drive.glob(pattern)))
+
+    folders = [path for path in candidates if path.is_dir()]
+    # Prefer an export that is ready over an empty folder from another install.
+    for folder in folders:
+        if next(folder.glob("ready_*.txt"), None) is not None:
+            return folder
+    if folders:
+        return folders[0]
+    # The exporter may not have created its subfolder yet.
+    return next((path for path in candidates if path.parent.parent.is_dir()),
+                PROJECT_DIR / EXPORT_SUBDIR)
+
+
+DATA_DIR = find_data_dir()
 
 
 class Symbol:
@@ -254,10 +292,11 @@ if os.path.isdir(STATIC_DIR):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data-dir", default=DATA_DIR)
+    ap.add_argument("--data-dir", type=Path, default=DATA_DIR,
+                    help="MT4 export folder (default: find MQL4/Files/kline in Windows or Wine)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
-    DATA_DIR = args.data_dir
+    DATA_DIR = args.data_dir.expanduser()
     print(f"reading {DATA_DIR}, serving http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
