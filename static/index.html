@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KLine</title>
+<style>
+:root{--bg:#fff;--fg:#111;--bd:#ddd;--bt:#f3f3f3}
+body.dark{--bg:#000;--fg:#ddd;--bd:#333;--bt:#161616}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px system-ui,sans-serif}
+body{display:flex;flex-direction:column;overflow:hidden}
+#bar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:5px;border-bottom:1px solid var(--bd);flex:none}
+button,select{background:var(--bt);color:var(--fg);border:1px solid var(--bd);border-radius:4px;padding:3px 8px;font:inherit;cursor:pointer}
+button.on{outline:2px solid #64ba68}
+.sp{width:10px}
+#q{margin-left:auto;display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+.up{color:#089981}.down{color:#f23645}.dim{opacity:.6}
+#st{width:9px;height:9px;border-radius:50%;background:#888}#st.live{background:#089981}#st.offline{background:#f23645}#st.loading{background:#e0a800}
+#wrap{position:relative;flex:1;min-height:0}
+#wrap>*{position:absolute;left:0;top:0;width:100%;height:100%}
+#bgc{z-index:0}#chart{z-index:1}#fg{z-index:2;pointer-events:none}
+#ind{top:34px;left:8px;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:auto;height:auto;font-size:12px}
+#ind .row{cursor:pointer;padding:1px 5px;border-radius:4px;user-select:none}#ind .row:hover{background:var(--bt)}
+#ind .off span{opacity:.4;text-decoration:line-through}
+</style></head>
+<body class="dark">
+<div id="bar">
+  <select id="sym"></select><span class="sp"></span>
+  <span id="tfs"></span><span class="sp"></span>
+  <select id="dr"><option value="">Draw...</option><option value="segment">Trendline</option><option value="rayLine">Ray</option><option value="horizontalStraightLine">Price line</option><option value="verticalStraightLine">Time marker</option><option value="fibonacciLine">Fibonacci</option><option value="parallelStraightLine">Parallel</option><option value="priceChannelLine">Channel</option></select>
+  <button id="clr">Clear</button>
+  <span id="msg" class="dim"></span>
+  <div id="q"><span class="dim">Bid</span><b id="bid">-</b><span class="dim">Ask</span><b id="ask">-</b><span class="dim">Spr</span><span id="spr">-</span><span id="st"></span><button id="th" title="Light / dark"></button></div>
+</div>
+<div id="wrap"><canvas id="bgc"></canvas><div id="chart"></div><canvas id="fg"></canvas><div id="ind"></div></div>
+
+<script src="klinecharts.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const LS={get(k,d){try{return localStorage.getItem('k_'+k)||d}catch(e){return d}},set(k,v){try{localStorage.setItem('k_'+k,v)}catch(e){}}};
+const TFMIN={M1:1,M5:5,M15:15,H1:60,H4:240,D1:1440},TFS=Object.keys(TFMIN),PAGE=3000,MORE=2000;
+const PAL={light:{bg:'#fff',grid:'#fafafb',af:'#ecf6ed',al:'#64ba68',er:'#a5e4e4',gb:'#e1e1e1',mid:'#5b655c',dot:'#232323',up:'#d8d8d8',upb:'#5d5d5d',dn:'#000',dnb:'#000',ib:'#b4ebf1',ie:'#f7bbd0',ix:'#5d5d5d',tx:'#555',mono:'#000',c1:'#2962ff',c2:'#ff6d00'},
+ dark:{bg:'#000',grid:'#111',af:'#071108',al:'#419745',er:'#054445',gb:'#4c4c4c',mid:'#357b38',dot:'#888',up:'#fff',upb:'#fff',dn:'#eb729f',dnb:'#dd2067',ib:'#b4ebf1',ie:'#f7bbd0',ix:'#b4ebf1',tx:'#999',mono:'#fff',c1:'#5c9dff',c2:'#ffa040'}};
+let sym=LS.get('sym',''),tf=LS.get('tf','M15'),theme=LS.get('theme','dark'),ehm=LS.get('ehm','mono');
+let VIS={tim:1,imb:1,eh:1,wm:0},WM={t:'Title',s:'Subtitle | Subtitle'};
+try{Object.assign(VIS,JSON.parse(LS.get('vis','{}')));Object.assign(WM,JSON.parse(LS.get('wm','{}')))}catch(e){}
+let digits={},ws=null,ws1=null,loading=true,token=0,lastBid=null,dirty=1,sig='',m1=[],days=[],m1dirty=0;
+
+// ---------- chart ----------
+klinecharts.registerIndicator({name:'EH',shortName:'EH',calcParams:[50,50],precision:2,   // Entry Helper: RSI + its average + 50 line
+ figures:[{key:'rsi',title:'RSI: ',type:'line'},{key:'ma',title:'AVG: ',type:'line'},{key:'mid',title:'',type:'line'}],
+ calc:(dl,{calcParams:[len,ml]})=>{const res=[],rs=[];let up=0,dn=0,su=0,sd=0,sum=0;
+  for(let i=0;i<dl.length;i++){const o={mid:50};
+   if(i>0){const d=dl[i].close-dl[i-1].close,g=Math.max(d,0),l=Math.max(-d,0);
+    if(i<=len){su+=g;sd+=l;if(i===len){up=su/len;dn=sd/len}}else{up=(up*(len-1)+g)/len;dn=(dn*(len-1)+l)/len}
+    if(i>=len){o.rsi=dn===0?100:up===0?0:100-100/(1+up/dn);rs.push(o.rsi);sum+=o.rsi;if(rs.length>ml)sum-=rs[rs.length-1-ml];if(rs.length>=ml)o.ma=sum/ml}}
+   res.push(o)}return res}});
+const chart=klinecharts.init('chart');
+chart.setTimezone('UTC');   // timestamps are broker server time, so the chart reads exactly like MT4
+if(VIS.eh)chart.createIndicator('EH',false,{id:'eh_pane',height:130});
+window.addEventListener('resize',()=>{chart.resize();dirty=1});
+chart.loadMore(async ts=>{if(ts==null)return;const my=token;
+ try{const d=await(await fetch(`/api/candles?symbol=${sym}&tf=${tf}&limit=${MORE}&before=${ts}`)).json();if(my===token)chart.applyMoreData(d,d.length>=MORE)}catch(e){}});
+
+function setEH(){const P=PAL[theme],c=ehm==='col',ln=(color,d)=>({style:d?'dashed':'solid',smooth:false,size:1,color,dashedValue:[3,3]});
+ try{chart.overrideIndicator({name:'EH',styles:{lines:[ln(c?P.c1:P.mono),ln(c?P.c2:P.mono),ln(c?P.tx:P.mono,c)]}},'eh_pane')}catch(e){}}
+function setTip(){try{chart.setStyles({candle:{tooltip:{custom:[{title:'time',value:'{time}'},{title:'open',value:'{open}'},{title:'high',value:'{high}'},{title:'low',value:'{low}'},{title:'close',value:'{close}'},{title:'Timeframe: ',value:tf}]}}})}catch(e){}}
+function setTheme(t){theme=t;LS.set('theme',t);const P=PAL[t];document.body.className=t==='dark'?'dark':'';$('th').textContent=t==='dark'?'\u2600':'\u263E';
+ const ax={axisLine:{color:P.grid},tickLine:{color:P.grid},tickText:{color:P.tx}};
+ chart.setStyles({grid:{horizontal:{color:P.grid},vertical:{color:P.grid}},separator:{color:P.grid},xAxis:ax,yAxis:ax,
+  candle:{bar:{upColor:P.up,downColor:P.dn,noChangeColor:P.up,upBorderColor:P.upb,downBorderColor:P.dnb,noChangeBorderColor:P.upb,upWickColor:P.upb,downWickColor:P.dnb,noChangeWickColor:P.upb},tooltip:{text:{color:P.tx}}},
+  indicator:{tooltip:{text:{color:P.tx}}},crosshair:{horizontal:{text:{backgroundColor:P.tx}},vertical:{text:{backgroundColor:P.tx}}}});
+ setEH();setTip();dirty=1}
+$('th').onclick=()=>setTheme(theme==='dark'?'light':'dark');
+
+// ---------- LIT - Timings: everything hangs off the first M1 bar of each broker-server day ----------
+// Server days already roll at the New York close, so day open = first M1 bar of the day. No time-zone or DST maths.
+// Offsets are minutes after that open. Asia runs 8h+1m so the 07:00 candle is inside the box.
+const DEF=[['asia',0,481],['err',0,60],['lon',600,665],['ny',960,1025]],MK=[540,690,810,1080];
+const dayKey=t=>Math.floor(t/86400);
+function lb(t,lo,hi){let a=lo,b=hi;while(a<b){const m=(a+b)>>1;if(m1[m][0]<t)a=m+1;else b=m}return a}
+function calcDay(j){const d=days[j],end=j+1<days.length?days[j+1].i:m1.length,A=d.t;d.ok=!(j<days.length-1&&end-d.i<120);d.box={};d.mk=[];if(!d.ok)return;  // skip stray days
+ for(const[n,a,b]of DEF){const i0=lb(A+a*60,d.i,end),i1=lb(A+b*60,d.i,end)-1;if(i1<i0||m1[i0][0]>=A+b*60)continue;
+  let hi=0,lo=1e12;for(let i=i0;i<=i1;i++){if(m1[i][2]>hi)hi=m1[i][2];if(m1[i][3]<lo)lo=m1[i][3]}
+  d.box[n]={a:m1[i0][0],b:m1[i1][0],hi,lo,o:A}}
+ d.mk=MK.map(m=>{const t=A+m*60,i=lb(t,d.i,end);return i<end&&m1[i][0]-t<300?{t,p:m1[i][4]}:null})}
+function scanAll(){days=[];let k=-1;for(let i=0;i<m1.length;i++){const kk=dayKey(m1[i][0]);if(kk!==k){k=kk;days.push({t:m1[i][0],p:m1[i][1],i})}}days.forEach((_,j)=>calcDay(j))}
+async function loadM1(my){let all=[],before=null;
+ try{for(let p=0;p<5;p++){const r=await(await fetch(`/api/candles?symbol=${sym}&tf=M1&limit=20000`+(before?`&before=${before}`:''))).json();
+  if(!r.length)break;all=r.concat(all);before=r[0].timestamp;if(r.length<20000)break}}catch(e){}
+ if(my!==token)return;m1=all.map(b=>[b.timestamp/1000,b.open,b.high,b.low,b.close]);scanAll();dirty=1}
+function onM1(b){if(!m1.length)return;const t=b.timestamp/1000,L=m1[m1.length-1];
+ if(t===L[0]){L[2]=b.high;L[3]=b.low;L[4]=b.close}
+ else if(t>L[0]){m1.push([t,b.open,b.high,b.low,b.close]);if(dayKey(t)!==dayKey(L[0]))days.push({t,p:b.open,i:m1.length-1})}else return;
+ m1dirty=1}
+
+// ---------- drawing the indicators on the canvases behind / above the chart ----------
+const bgc=$('bgc'),fg=$('fg'),wrap=$('wrap');
+function px(t,v){const r=chart.convertToPixel({timestamp:t*1000,value:v},{paneId:'candle_pane'});return r||{x:NaN,y:NaN}}
+function size(c,w,h){const d=devicePixelRatio||1;if(c.width!==w*d||c.height!==h*d){c.width=w*d;c.height=h*d}const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);return x}
+function draw(){const P=PAL[theme],w=wrap.clientWidth,h=wrap.clientHeight,x=size(bgc,w,h),f=size(fg,w,h);x.fillStyle=P.bg;x.fillRect(0,0,w,h);
+ const list=chart.getDataList(),n=list.length;if(!n)return;
+ let z={left:0,top:0,width:w-70,height:h*.7};try{const q=chart.getSize('candle_pane','main');if(q&&q.width)z=q}catch(e){}
+ if(VIS.wm){x.save();x.fillStyle=P.tx;x.textAlign='center';const cx=z.left+z.width/2,F="'Open Sans','Segoe UI',Arial,sans-serif";
+  if(WM.t){x.font='700 22px '+F;x.fillText(WM.t,cx,z.top+32)}if(WM.s){x.font='400 12px '+F;x.fillText(WM.s,cx,z.top+54)}x.restore()}
+ const T=list[n-1].timestamp/1000,t0=list[0].timestamp/1000,t1=T+TFMIN[tf]*60,lastT=m1.length?m1[m1.length-1][0]:T;
+ const X=t=>px(t,1).x,Y=v=>px(T,v).y;
+ x.save();x.beginPath();x.rect(z.left,z.top,z.width,z.height);x.clip();
+ if(VIS.tim&&TFMIN[tf]<=15&&days.length){   // timings are hidden above 15 minutes
+  const box=(r,fill,line,ext)=>{const xa=X(r.a),xb=X(r.b),yh=Y(r.hi),yl=Y(r.lo);x.fillStyle=fill;x.fillRect(xa,yh,Math.max(1,xb-xa),yl-yh);
+   if(line){x.strokeStyle=line;x.lineWidth=1;x.strokeRect(xa,yh,xb-xa,yl-yh);
+    if(ext){const xe=X(Math.min(lastT,r.o+MK[3]*60));x.beginPath();x.moveTo(xb,yh);x.lineTo(xe,yh);x.moveTo(xb,yl);x.lineTo(xe,yl);x.stroke();
+     x.strokeStyle=P.mid;const ym=(yh+yl)/2;x.beginPath();x.moveTo(xa,ym);x.lineTo(xe,ym);x.stroke()}}};
+  let rg=0;for(const k of list.slice(-100))rg+=k.high-k.low;const band=rg/Math.min(100,n)*2.5;
+  for(let j=0;j<days.length;j++){const d=days[j],nx=days[j+1];if(!d.ok||d.t>t1||(nx&&nx.t<t0))continue;
+   const B=d.box;if(B.asia)box(B.asia,P.af,P.al,true);if(B.err)box(B.err,P.er);if(B.lon)box(B.lon,P.gb);if(B.ny)box(B.ny,P.gb);
+   x.strokeStyle=P.dot;x.lineWidth=1;x.setLineDash([2,3]);
+   for(const r of d.mk){if(!r)continue;const xx=X(r.t);x.beginPath();x.moveTo(xx,px(T,r.p+band).y);x.lineTo(xx,px(T,r.p-band).y);x.stroke()}   // time lines
+   const yy=Y(d.p);x.beginPath();x.moveTo(X(d.t),yy);x.lineTo(X(nx?nx.t:lastT),yy);x.stroke();x.setLineDash([])}}                              // day open line
+ x.restore();
+ // Imbalance: three-candle gap paints the middle candle's body
+ f.save();f.beginPath();f.rect(z.left,z.top,z.width,z.height);f.clip();
+ let bw=(X(list[n-1].timestamp/1000)-X(list[Math.max(0,n-2)].timestamp/1000))*.7;if(!(bw>1))bw=5;
+ if(VIS.imb)for(let i=n-1;i>=2;i--){const c=list[i],m=list[i-1],p=list[i-2],bull=p.high<c.low,bear=c.high<p.low;if(!bull&&!bear)continue;
+  const xx=X(m.timestamp/1000);if(xx<-bw)break;if(xx>z.width+bw)continue;
+  const y1=px(T,m.open).y,y2=px(T,m.close).y;f.fillStyle=bull?P.ib:P.ie;f.strokeStyle=P.ix;f.lineWidth=1;
+  const top=Math.min(y1,y2),hh=Math.max(1,Math.abs(y1-y2));f.fillRect(xx-bw/2,top,bw,hh);f.strokeRect(xx-bw/2,top,bw,hh)}
+ f.restore()}
+function frame(){requestAnimationFrame(frame);const L=chart.getDataList();if(!L.length)return;
+ if(m1dirty){m1dirty=0;if(days.length)calcDay(days.length-1);dirty=1}
+ const n=L.length,a=L[n-1],b=L[Math.max(0,n-30)],pa=px(a.timestamp/1000,a.close),pb=px(b.timestamp/1000,a.close*1.01);
+ const s=[pa.x,pa.y,pb.x,pb.y,n,wrap.clientWidth,wrap.clientHeight,devicePixelRatio].join();if(s===sig&&!dirty)return;sig=s;dirty=0;draw()}
+requestAnimationFrame(frame);
+
+// ---------- indicator list (click = show/hide, double-click = settings) ----------
+const IND=[['tim','LIT - Timings'],['imb','Imbalance'],['eh','Entry Helper'],['wm','Watermark']];
+function drawInd(){$('ind').innerHTML=IND.map(([k,n])=>`<div class="row${VIS[k]?'':' off'}" data-k="${k}" title="${k==='tim'?'Hidden above 15m. ':''}Double-click for settings"><span>${n}</span></div>`).join('')}
+function toggleVis(k){VIS[k]=VIS[k]?0:1;LS.set('vis',JSON.stringify(VIS));
+ if(k==='eh'){if(VIS.eh){chart.createIndicator('EH',false,{id:'eh_pane',height:130});setEH()}else chart.removeIndicator('eh_pane','EH')}drawInd();dirty=1}
+$('ind').onclick=e=>{const r=e.target.closest('.row');if(r)toggleVis(r.dataset.k)};
+$('ind').ondblclick=e=>{const r=e.target.closest('.row');if(!r)return;const k=r.dataset.k;   // the two clicks toggled it twice, so it is back where it was
+ if(k==='eh'){ehm=ehm==='mono'?'col':'mono';LS.set('ehm',ehm);setEH()}
+ else if(k==='wm'){const t=prompt('Watermark title:',WM.t);if(t===null)return;const s=prompt('Watermark subtitle:',WM.s);if(s===null)return;WM={t,s};LS.set('wm',JSON.stringify(WM));dirty=1}};
+
+// ---------- toolbar ----------
+TFS.forEach(t=>{const b=document.createElement('button');b.textContent=t;b.dataset.tf=t;b.onclick=()=>{tf=t;LS.set('tf',t);load()};$('tfs').appendChild(b)});
+$('sym').onchange=()=>{sym=$('sym').value;LS.set('sym',sym);chart.removeOverlay();load()};
+$('dr').onchange=()=>{if($('dr').value)chart.createOverlay($('dr').value);$('dr').value=''};
+$('clr').onclick=()=>chart.removeOverlay();
+
+// ---------- data ----------
+function setStatus(s){$('st').className=s;$('st').title=s}
+function quote(bid,ask){const d=digits[sym]??5;$('bid').textContent=bid.toFixed(d);$('ask').textContent=ask.toFixed(d);$('spr').textContent=Math.round((ask-bid)*10**d);
+ if(lastBid!==null)$('bid').className=bid>lastBid?'up':bid<lastBid?'down':'';lastBid=bid}
+async function load(){const my=++token;loading=true;lastBid=null;setStatus('loading');document.title=`${sym} ${tf}`;
+ document.querySelectorAll('[data-tf]').forEach(b=>b.classList.toggle('on',b.dataset.tf===tf));
+ try{const d=await(await fetch(`/api/candles?symbol=${sym}&tf=${tf}&limit=${PAGE}`)).json();if(my!==token)return;
+  chart.setPriceVolumePrecision(digits[sym]??5,0);chart.applyNewData(d,d.length>=PAGE);loading=false;connect(my);loadM1(my);dirty=1}
+ catch(e){setStatus('offline');setTimeout(()=>{if(my===token)load()},3000)}}
+function open(s,t,onTick){const w=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?symbol=${s}&tf=${t}`);return w}
+function connect(my){for(const w of[ws,ws1])if(w){w.onclose=null;w.close()}
+ const w=ws=open(sym,tf);w.onopen=()=>setStatus('live');
+ w.onmessage=e=>{if(w!==ws||loading)return;const m=JSON.parse(e.data);
+  if(m.type==='tick'){chart.updateData(m.bar);quote(m.bid,m.ask)}else if(m.type==='reset')load()};
+ w.onclose=()=>{if(w!==ws)return;setStatus('offline');setTimeout(()=>{if(w===ws)load()},2000)};
+ const w1=ws1=open(sym,'M1');   // a second feed keeps the timings' M1 data live whatever timeframe is shown
+ w1.onmessage=e=>{if(w1!==ws1)return;const m=JSON.parse(e.data);if(m.type==='tick')onM1(m.bar)}}
+
+(async function init(){setTheme(theme);drawInd();
+ try{const info=await(await fetch('/api/symbols')).json();
+  if(!info.symbols.length){$('msg').textContent='No symbols yet - is the MT4 exporter running?';setStatus('offline');return setTimeout(init,3000)}
+  $('msg').textContent='';info.symbols.forEach(s=>{digits[s.name]=s.digits;$('sym').add(new Option(s.name,s.name))});
+  if(!digits[sym])sym=info.symbols[0].name;$('sym').value=sym;if(!TFMIN[tf])tf='M15';load()}
+ catch(e){$('msg').textContent='Cannot reach the server.';setStatus('offline');setTimeout(init,3000)}})();
+</script>
+</body></html>
