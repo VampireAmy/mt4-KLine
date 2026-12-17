@@ -29,11 +29,15 @@
       }
       #bar {
         display: flex;
-        flex-wrap: wrap;
-        gap: 5px;
+        flex-wrap: nowrap;
+        gap: 4px;
         align-items: center;
         padding: 5px;
         border-bottom: 1px solid var(--bd);
+        white-space: nowrap;
+      }
+      #bar > :not(#sws) {
+        flex: none;
       }
       button,
       select,
@@ -50,9 +54,6 @@
       }
       button.on {
         outline: 2px solid #64ba68;
-      }
-      .sp {
-        width: 10px;
       }
       body {
         display: flex;
@@ -111,7 +112,7 @@
         border-radius: 5px;
       }
       #ind {
-        top: 34px;
+        top: max(34px, calc(var(--readout-height, 24px) + 8px));
         left: 8px;
         z-index: 3;
         display: flex;
@@ -674,11 +675,14 @@
       #mb {
         position: absolute;
         left: 8px;
+        top: auto;
         bottom: 8px;
         width: auto;
+        max-width: calc(100% - 16px);
         height: auto;
         z-index: 9;
         gap: 6px;
+        flex-wrap: wrap;
         display: none;
       }
       #mb button {
@@ -701,9 +705,6 @@
         #bar::-webkit-scrollbar {
           display: none;
         }
-        #bar > * {
-          flex: none;
-        }
         button,
         select,
         input,
@@ -712,9 +713,6 @@
           padding: 4px 11px;
           font-size: 14px;
         }
-        #tfs button {
-          min-width: 42px;
-        }
         input[type='color'] {
           width: 42px;
           height: 36px;
@@ -722,9 +720,6 @@
         #sws i {
           width: 26px;
           height: 26px;
-        }
-        .sp {
-          width: 4px;
         }
         #ddm,
         #bkm {
@@ -782,12 +777,31 @@
           top: 8px;
         }
       }
-      #q {
-        margin-left: auto;
+      #chart-readout {
+        box-sizing: border-box;
+        left: 8px;
+        top: 8px;
+        width: calc(100% - 18px);
+        height: auto;
+        z-index: 3;
         display: flex;
-        gap: 8px;
+        flex-wrap: wrap;
+        column-gap: 14px;
+        row-gap: 3px;
         align-items: center;
+        pointer-events: none;
+        font-size: 12px;
         font-variant-numeric: tabular-nums;
+      }
+      #candle-readout,
+      #q {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px 8px;
+        align-items: center;
+      }
+      #chart-readout span {
+        white-space: nowrap;
       }
       #q .up {
         color: #089981;
@@ -799,6 +813,7 @@
         opacity: 0.65;
       }
       #connection {
+        display: inline-block;
         width: 9px;
         height: 9px;
         border-radius: 50%;
@@ -823,7 +838,51 @@
       }
       #tfs {
         display: inline-flex;
-        gap: 4px;
+        border: 1px solid var(--bd);
+        border-radius: 4px;
+        background: var(--bt);
+      }
+      #tfs button {
+        flex: 1 1 0;
+        min-width: 2.4em;
+        padding: 3px 2px;
+        border: 0;
+        border-radius: 3px;
+      }
+      #tfs button + button {
+        border-left: 1px solid var(--bd);
+      }
+      #tfs button.on {
+        outline-offset: -2px;
+      }
+      #tfs button:focus-visible {
+        outline: 2px solid #2962ff;
+        outline-offset: -2px;
+      }
+      #sym {
+        max-width: 9.5em;
+      }
+      #sws {
+        max-width: 125px;
+        overflow-x: auto;
+        scrollbar-width: thin;
+      }
+      #sws i {
+        flex: none;
+      }
+      #th {
+        margin-left: auto;
+      }
+      .icon-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #live svg {
+        margin-left: 4px;
+      }
+      #live[aria-expanded='true'] svg {
+        transform: rotate(180deg);
       }
       #help {
         left: auto;
@@ -838,8 +897,36 @@
       }
       #replay-controls {
         display: flex;
+        flex: none;
+        flex-wrap: wrap;
         gap: 5px;
         align-items: center;
+        padding: 5px;
+        border-bottom: 1px solid var(--bd);
+      }
+      #replay-controls[hidden] {
+        display: none;
+      }
+      .eh-colours {
+        position: absolute;
+        z-index: 2;
+        top: 4px;
+        right: 5px;
+        display: flex;
+        gap: 3px;
+      }
+      .eh-colours button {
+        min-height: 24px;
+        padding: 2px 5px;
+      }
+      .eh-colours button[aria-pressed='true'] {
+        border-color: #64ba68;
+      }
+      .eh-colours .rsi {
+        stroke: #2962ff;
+      }
+      .eh-colours .average {
+        stroke: #ff6d00;
       }
       #lside input,
       #dt {
@@ -865,30 +952,21 @@
   <body class="dark">
     <div id="bar">
       <select id="sym" aria-label="Symbol"></select>
-      <span id="tfs" aria-label="Timeframe"></span>
-      <span class="sp"></span>
-      <div id="replay-controls" aria-label="Replay controls">
-        <button id="live" class="on">Live</button>
-        <input
-          id="dt"
-          type="datetime-local"
-          aria-label="Replay date and time (broker time)"
-          title="Broker time"
-        />
-        <button id="jmp">Go to</button>
-        <button id="pk" title="Start replay from a candle (K)">Pick candle</button>
-        <button id="b1" disabled>+1 bar</button>
-        <button id="bm" disabled>+1m</button>
-        <button id="pl" disabled>Play</button>
-        <select id="sp" aria-label="Replay speed">
-          <option value="1">1m/s</option>
-          <option value="5" selected>5m/s</option>
-          <option value="15">15m/s</option>
-          <option value="60">1h/s</option>
-          <option value="240">4h/s</option>
-        </select>
-      </div>
-      <span class="sp"></span>
+      <span id="tfs" role="group" aria-label="Timeframe"></span>
+      <button id="live" class="on icon-button" aria-controls="replay-controls" aria-expanded="false">
+        Live
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </button>
       <span id="dd"
         ><button id="ddb">Draw ▾</button>
         <div id="ddm">
@@ -918,11 +996,22 @@
       <button id="colsv" title="Save this colour">+</button>
       <span id="sws" title="Click to use a colour, right-click to remove"></span>
       <button id="ltog">Drawings</button>
-      <button id="shot">Chartshot</button>
-      <select id="eh" aria-label="Entry Helper colours">
-        <option value="mono">Entry Helper: monochrome</option>
-        <option value="col">Entry Helper: colour</option>
-      </select>
+      <button id="shot" class="icon-button" aria-label="Chartshot" title="Save chartshot as PNG">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
+          <circle cx="12" cy="13" r="3.5" />
+        </svg>
+      </button>
       <span id="bk"
         ><button id="bkb">Backup ▾</button
         ><span id="bkm">
@@ -932,12 +1021,27 @@
           <input type="file" id="backup-file" accept=".json,application/json" hidden /> </span
       ></span>
       <button id="hp" title="Shortcuts">?</button>
-      <div id="q">
-        <span class="dim">Bid</span><b id="bid">–</b><span class="dim">Ask</span><b id="ask">–</b
-        ><span class="dim">Spr</span><span id="spr">–</span
-        ><span id="connection" role="img" aria-label="Connecting"></span
-        ><button id="th" title="Light / dark"></button>
-      </div>
+      <button id="th" title="Light / dark" aria-label="Light or dark theme"></button>
+    </div>
+    <div id="replay-controls" role="group" aria-label="Replay controls" hidden>
+      <input
+        id="dt"
+        type="datetime-local"
+        aria-label="Replay date and time (broker time)"
+        title="Broker time"
+      />
+      <button id="jmp">Go to</button>
+      <button id="pk" title="Start replay from a candle (K)">Pick candle</button>
+      <button id="b1" disabled>+1 bar</button>
+      <button id="bm" disabled>+1m</button>
+      <button id="pl" disabled>Play</button>
+      <select id="sp" aria-label="Replay speed">
+        <option value="1">1m/s</option>
+        <option value="5" selected>5m/s</option>
+        <option value="15">15m/s</option>
+        <option value="60">1h/s</option>
+        <option value="240">4h/s</option>
+      </select>
     </div>
     <div id="mainrow">
       <div id="lside">
@@ -953,6 +1057,22 @@
         <canvas id="bgc"></canvas>
         <div id="chart"></div>
         <canvas id="fg"></canvas>
+        <div id="chart-readout">
+          <div id="candle-readout" role="group" aria-label="Candle data">
+            <span><span class="dim">Time</span> <span id="bar-time">–</span></span>
+            <span><span class="dim">Open</span> <span id="bar-open">–</span></span>
+            <span><span class="dim">High</span> <span id="bar-high">–</span></span>
+            <span><span class="dim">Low</span> <span id="bar-low">–</span></span>
+            <span><span class="dim">Close</span> <span id="bar-close">–</span></span>
+            <span><span class="dim">Timeframe</span> <span id="bar-timeframe">–</span></span>
+          </div>
+          <div id="q" role="group" aria-label="Live quote">
+            <span><span class="dim">Bid</span> <b id="bid">–</b></span>
+            <span><span class="dim">Ask</span> <b id="ask">–</b></span>
+            <span><span class="dim">Spr</span> <span id="spr">–</span></span>
+            <span id="connection" role="img" aria-label="Connecting"></span>
+          </div>
+        </div>
         <div id="ind"></div>
         <div id="meas">
           <div class="mbox"></div>
@@ -1058,6 +1178,35 @@
       </div>
     </div>
     <div id="st" role="status">Connecting to MT4 data…</div>
+    <template id="eh-colour-controls">
+      <div class="eh-colours" role="group" aria-label="Entry Helper colours">
+        <button
+          class="icon-button"
+          data-colour="mono"
+          aria-label="Monochrome"
+          title="Monochrome"
+          aria-pressed="false"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <path d="m1 10 4-5 4 3 6-6M1 13l5-3 4 2 5-5" />
+          </svg>
+        </button>
+        <button class="icon-button" data-colour="col" aria-label="Colour" title="Colour" aria-pressed="false">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.5" aria-hidden="true">
+            <path class="rsi" d="m1 10 4-5 4 3 6-6" />
+            <path class="average" d="m1 13 5-3 4 2 5-5" />
+          </svg>
+        </button>
+      </div>
+    </template>
     <script src="klinecharts.min.js"></script>
     <script>
       const $ = (id) => document.getElementById(id);
@@ -1208,6 +1357,7 @@
       });
       const chart = klinecharts.init('chart');
       chart.setTimezone('UTC'); // timestamps are broker server time, so the chart reads exactly like MT4
+      chart.setStyles({ candle: { tooltip: { showRule: 'none' } } });
       if (VIS.eh) chart.createIndicator('EH', false, { id: 'eh_pane', height: 130 });
       window.addEventListener('resize', () => {
         chart.resize();
@@ -1289,7 +1439,24 @@
       const PN = 'candle_pane',
         px2 = (pts) => chart.convertToPixel(pts.map(tp), { paneId: PN }),
         fIdx = (x) => TSS.coordinateToFloatIndex(x) - 0.5; // the library counts a bar's centre as index+0.5
+      const ehColours = $('eh-colour-controls').content.firstElementChild.cloneNode(true);
+      ehColours.addEventListener('mousedown', (event) => event.stopPropagation());
+      ehColours.addEventListener('touchstart', (event) => event.stopPropagation());
+      ehColours.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        event.stopPropagation();
+        ehm = button.dataset.colour;
+        LS.set('ehm', ehm);
+        setEH();
+      });
       function setEH() {
+        const pane = chart.getDom('eh_pane', 'main');
+        if (!pane) return;
+        if (ehColours.parentElement !== pane) pane.appendChild(ehColours);
+        for (const button of ehColours.querySelectorAll('button')) {
+          button.setAttribute('aria-pressed', String(button.dataset.colour === ehm));
+        }
         const P = PAL[theme],
           c = ehm === 'col',
           ln = (color, d) => ({
@@ -1309,24 +1476,24 @@
           );
         } catch (e) {}
       }
-      function setTip() {
-        try {
-          chart.setStyles({
-            candle: {
-              tooltip: {
-                custom: [
-                  { title: 'time', value: '{time}' },
-                  { title: 'open', value: '{open}' },
-                  { title: 'high', value: '{high}' },
-                  { title: 'low', value: '{low}' },
-                  { title: 'close', value: '{close}' },
-                  { title: 'Timeframe: ', value: tf },
-                ],
-              },
-            },
-          });
-        } catch (e) {}
+      let hoveredBarIndex = null;
+      function updateCandleReadout() {
+        const bars = chart.getDataList();
+        const bar = bars[hoveredBarIndex] || bars.at(-1);
+        $('bar-time').textContent = bar ? fmtD(bar.timestamp) : '–';
+        for (const field of ['open', 'high', 'low', 'close']) {
+          $('bar-' + field).textContent = bar ? bar[field].toFixed(PREC) : '–';
+        }
+        $('bar-timeframe').textContent = tf;
       }
+      chart.subscribeAction('onCrosshairChange', ({ dataIndex }) => {
+        hoveredBarIndex = dataIndex;
+        updateCandleReadout();
+      });
+      $('chart').addEventListener('mouseleave', () => {
+        hoveredBarIndex = null;
+        updateCandleReadout();
+      });
       function setTheme(t) {
         theme = t;
         LS.set('theme', t);
@@ -1360,7 +1527,6 @@
           },
         });
         setEH();
-        setTip();
         dirty = 1;
       }
       $('th').onclick = () => setTheme(theme === 'dark' ? 'light' : 'dark');
@@ -1485,14 +1651,15 @@
           x.fillStyle = P.tx;
           x.textAlign = 'center';
           const cx = z.left + z.width / 2,
-            F = "'Open Sans','Segoe UI',Arial,sans-serif";
+            F = "'Open Sans','Segoe UI',Arial,sans-serif",
+            offset = Math.max(0, $('chart-readout').offsetHeight - 18);
           if (WM.t) {
             x.font = '700 22px ' + F;
-            x.fillText(WM.t, cx, z.top + 32);
+            x.fillText(WM.t, cx, z.top + 32 + offset);
           }
           if (WM.s) {
             x.font = '400 12px ' + F;
-            x.fillText(WM.s, cx, z.top + 54);
+            x.fillText(WM.s, cx, z.top + 54 + offset);
           }
           x.restore();
         }
@@ -1610,6 +1777,7 @@
         placeMeas();
         if (!L.length) {
           if (dirty) {
+            updateCandleReadout();
             draw();
             dirty = 0;
           }
@@ -1629,6 +1797,7 @@
         if (s === sig && !dirty) return;
         sig = s;
         dirty = 0;
+        updateCandleReadout();
         draw();
       }
       requestAnimationFrame(frame);
@@ -2815,8 +2984,14 @@
           updLbl();
         }
       }; // copy appears 2 candles to the right, already selected
-      const fitBar = () => document.documentElement.style.setProperty('--bh', $('bar').offsetHeight + 'px');
-      new ResizeObserver(fitBar).observe($('bar'));
+      const fitBar = () => {
+        const controls = $('replay-controls');
+        const bottom = (controls.hidden ? $('bar') : controls).getBoundingClientRect().bottom;
+        document.documentElement.style.setProperty('--bh', bottom + 'px');
+      };
+      const barObserver = new ResizeObserver(fitBar);
+      barObserver.observe($('bar'));
+      barObserver.observe($('replay-controls'));
       fitBar();
       // ---------- measure tool: Shift + drag (or Shift+click, move, click). Disappears on the next click anywhere ----------
       let meas = null,
@@ -3568,6 +3743,17 @@
         const running = Boolean(replay) && !loading && replay.cursor < replay.minutes.length - 1;
         for (const id of ['b1', 'bm', 'pl', 'mnb', 'mpl']) $(id).disabled = !running;
         $('live').classList.toggle('on', !isReplay());
+        $('live').title = isReplay()
+          ? 'Return to live'
+          : $('replay-controls').hidden
+            ? 'Show replay controls'
+            : 'Hide replay controls';
+      }
+
+      function setReplayControls(open) {
+        $('replay-controls').hidden = !open;
+        $('live').setAttribute('aria-expanded', String(open));
+        updateReplayControls();
       }
 
       function updateReplayPosition(note = '') {
@@ -3592,11 +3778,16 @@
         loading = true;
         closeFeeds();
         stop();
+        hoveredBarIndex = null;
         setStatus('loading');
         document.title = sym + ' ' + tf + ' · KLine';
-        for (const button of $('tfs').children) button.classList.toggle('on', button.dataset.tf === tf);
-        setTip();
+        for (const button of $('tfs').children) {
+          const selected = button.dataset.tf === tf;
+          button.classList.toggle('on', selected);
+          button.setAttribute('aria-pressed', String(selected));
+        }
         setInstrument();
+        updateCandleReadout();
         st(isReplay() ? 'Loading MT4 minute history…' : 'Loading live chart…');
         try {
           if (isReplay()) await loadReplay(request);
@@ -3618,6 +3809,7 @@
         clearMeas();
         replayAt = timestamp;
         replay = null;
+        setReplayControls(true);
         showQuote();
         chart.applyNewData([], false);
         resetTimings([]);
@@ -3631,6 +3823,7 @@
         replayAt = null;
         replay = null;
         replaySource = null;
+        setReplayControls(false);
         LS.set('replay', '');
         load();
       }
@@ -3689,14 +3882,19 @@
       function setPick(on) {
         if (on && (loading || !chart.getDataList().length)) return;
         if (on && (drawing || cutMode)) cancelDraw();
+        const wasPicking = picking;
         picking = on;
         hoveredCandle = null;
         dirty = 1;
         $('pk').classList.toggle('on', on);
         $('chart').style.cursor = on ? 'crosshair' : '';
         if (on) {
+          setReplayControls(true);
           stop();
           st('Pick a candle to start replay. Esc cancels.');
+        } else if (wasPicking) {
+          if (replay) updateReplayPosition();
+          else if ($('connection').classList.contains('live')) st(sym + ' · ' + tf + ' · Live · Broker time');
         }
       }
 
@@ -3787,7 +3985,14 @@
         resetTimings([]);
         load();
       };
-      $('live').onclick = goLive;
+      $('live').onclick = () => {
+        if (isReplay()) goLive();
+        else {
+          const open = $('replay-controls').hidden;
+          if (!open) setPick(false);
+          setReplayControls(open);
+        }
+      };
       $('jmp').onclick = () => {
         const date = Date.parse($('dt').value + 'Z');
         if (Number.isFinite(date)) seekReplay(date);
@@ -3804,12 +4009,6 @@
       $('pl').onclick = play;
       $('undo').onclick = undo;
       $('redo').onclick = redo;
-      $('eh').value = ehm;
-      $('eh').onchange = () => {
-        ehm = $('eh').value;
-        LS.set('ehm', ehm);
-        setEH();
-      };
       $('sp').value = LS.get('replay-speed', '5');
       if (!$('sp').value) $('sp').value = '5';
       $('sp').onchange = () => LS.set('replay-speed', $('sp').value);
@@ -3937,9 +4136,18 @@
           if (rect.width && rect.height)
             ctx.drawImage(layer, rect.left - bounds.left, rect.top - bounds.top, rect.width, rect.height);
         }
+        ctx.font = '12px system-ui';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = PAL[theme].tx;
+        for (const field of $('candle-readout').children) {
+          const rect = field.getBoundingClientRect();
+          ctx.fillText(field.textContent, rect.left - bounds.left, rect.top - bounds.top + rect.height / 2);
+        }
         const caption = sym + ' · ' + tf + ' · ' + fmtD(stamp) + ' broker time';
         ctx.font = '700 14px system-ui';
+        ctx.textBaseline = 'alphabetic';
         const width = ctx.measureText(caption).width + 16;
+        ctx.fillStyle = PAL[theme].bg;
         ctx.fillRect(8, bounds.height - 58, width, 28);
         ctx.fillStyle = PAL[theme].tx;
         ctx.fillText(caption, 16, bounds.height - 40);
@@ -4167,8 +4375,10 @@
           event.shiftKey ? advance(1) : nextBar();
         } else if (Object.hasOwn(toolKeys, key)) tool(toolKeys[key]);
         else if (key === 'k') setPick(!picking);
-        else if (key === 'g') $('dt').focus();
-        else if (key === 'l') $('th').click();
+        else if (key === 'g') {
+          setReplayControls(true);
+          $('dt').focus();
+        } else if (key === 'l') $('th').click();
         else if (key === 'e') toggleVis('eh');
         else if (key === '?') $('hp').click();
       });
@@ -4190,6 +4400,10 @@
         chart.resize();
         dirty = 1;
       }).observe(wrap);
+      new ResizeObserver(([entry]) => {
+        wrap.style.setProperty('--readout-height', entry.contentRect.height + 'px');
+        dirty = 1;
+      }).observe($('chart-readout'));
 
       async function init() {
         try {
@@ -4227,7 +4441,7 @@
       setInterval(automaticBackup, 60000);
       setTheme(theme === 'light' ? 'light' : 'dark');
       drawInd();
-      updateReplayControls();
+      setReplayControls(isReplay());
       init();
     </script>
   </body>
