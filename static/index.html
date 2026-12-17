@@ -859,6 +859,40 @@
         outline: 2px solid #2962ff;
         outline-offset: -2px;
       }
+      #timeframe-dialog {
+        width: min(260px, calc(100% - 48px));
+        padding: 14px;
+        border: 1px solid var(--bd);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      #timeframe-dialog::backdrop {
+        background: #0005;
+      }
+      #timeframe-dialog form {
+        display: grid;
+        gap: 8px;
+      }
+      #timeframe-input {
+        width: 100%;
+        box-sizing: border-box;
+        cursor: text;
+      }
+      #timeframe-options {
+        display: flex;
+        justify-content: flex-end;
+        gap: 6px;
+      }
+      #timeframe-message {
+        min-height: 1.2em;
+      }
+      #timeframe-message.invalid {
+        color: #f23645;
+      }
+      #ddm .cocktail-icon {
+        vertical-align: -2px;
+      }
       #sym {
         max-width: 9.5em;
       }
@@ -970,14 +1004,21 @@
       <span id="dd"
         ><button id="ddb">Draw ▾</button>
         <div id="ddm">
-          <button data-t="segment">Trendline<i>T &middot; 1</i></button
-          ><button data-t="litRect">Rectangle<i>R &middot; 2</i></button
-          ><button data-t="litRR">Risk / Reward<i>Y &middot; 3</i></button>
-          <button data-t="plainText">Text<i>X &middot; 4</i></button
-          ><button data-t="litPoly">Polyline<i>P &middot; 5</i></button
-          ><button data-t="litCircle">Circle<i>C &middot; 6</i></button
-          ><button data-t="litCup">Cup<i>B &middot; 8</i></button
-          ><button data-t="litCallout">Text + pointer<i>N &middot; 7</i></button>
+          <button data-t="segment">Trendline<i>T &middot; Shift+1</i></button
+          ><button data-t="litRect">Rectangle<i>R &middot; Shift+2</i></button
+          ><button data-t="litRR">Risk / Reward<i>Y &middot; Shift+3</i></button>
+          <button data-t="plainText">Text<i>X &middot; Shift+4</i></button
+          ><button data-t="litPoly">Polyline<i>P &middot; Shift+5</i></button
+          ><button data-t="litCircle">Circle<i>C &middot; Shift+6</i></button
+          ><button data-t="litCup">
+            <svg class="cocktail-icon" width="13" height="13" viewBox="0 0 100 100" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M7 5H93Q98 5 94 10L57 48Q55 50 55 54V94H77Q81 94 81 97Q81 100 77 100H23Q19 100 19 97Q19 94 23 94H45V54Q45 50 43 48L6 10Q2 5 7 5Z"
+              />
+            </svg>
+            Cocktail marker<i>B &middot; Shift+8</i></button
+          ><button data-t="litCallout">Text + pointer<i>N &middot; Shift+7</i></button>
           <button data-t="verticalStraightLine">Time marker<i>V</i></button
           ><button data-t="horizontalStraightLine">Price line<i>H</i></button>
           <button data-t="litUp">▲ Arrow up<i>W &middot; U</i></button
@@ -1035,14 +1076,26 @@
       <button id="b1" disabled>+1 bar</button>
       <button id="bm" disabled>+1m</button>
       <button id="pl" disabled>Play</button>
-      <select id="sp" aria-label="Replay speed">
-        <option value="1">1m/s</option>
-        <option value="5" selected>5m/s</option>
-        <option value="15">15m/s</option>
-        <option value="60">1h/s</option>
-        <option value="240">4h/s</option>
-      </select>
+      <select id="sp" aria-label="Replay speed"></select>
     </div>
+    <dialog id="timeframe-dialog" aria-labelledby="timeframe-heading">
+      <form id="timeframe-form">
+        <label id="timeframe-heading" for="timeframe-input">Timeframe</label>
+        <input
+          id="timeframe-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="8"
+          aria-describedby="timeframe-examples timeframe-message"
+        />
+        <small id="timeframe-examples">5 = 5 minutes · 2H · 1D · 1W · 1M = one month</small>
+        <output id="timeframe-message" for="timeframe-input" aria-live="polite"></output>
+        <div id="timeframe-options">
+          <button type="button" id="timeframe-cancel">Cancel</button><button type="submit">Apply</button>
+        </div>
+      </form>
+    </dialog>
     <div id="mainrow">
       <div id="lside">
         <div id="lhead">
@@ -1169,7 +1222,7 @@
           <b>Keyboard shortcuts</b><br />
           K pick candle · G go to date · Space play/pause · → next bar · Shift+→ next minute<br />
           Numpad 6 next bar · 5 play · 4 pause · 8 faster · 2 slower<br />
-          Shift+1–7 change timeframe · 1–8 activate drawing tools<br />
+          Type a number to choose a timeframe · Shift+1–8 activate drawing tools<br />
           Shift+drag measure · Ctrl snap to candle OHLC · right-click finish polyline<br />
           Shift flatten a trendline · Alt keep its angle while dragging an end<br />
           Ctrl+click or Ctrl+drag duplicate · Delete remove drawing · Ctrl+A select all drawings<br />
@@ -1224,7 +1277,8 @@
           } catch (e) {}
         },
       };
-      const TFMIN = { M1: 1, M5: 5, M15: 15, H1: 60, H4: 240, D1: 1440, W1: 10080 },
+      const NATIVE = { M1: 1, M5: 5, M15: 15, H1: 60, H4: 240, D1: 1440 };
+      const TFMIN = { ...NATIVE, W1: 10080, MN1: 43200 },
         TFS = Object.keys(TFMIN),
         PAGE = 3000,
         MORE = 2000;
@@ -1368,15 +1422,20 @@
       // So it lands on the same moment on every timeframe, survives the replay adding bars, and may sit in the empty area right of the last candle.
       const TSS = chart.getChartStore().getTimeScaleStore(),
         _t2i = TSS.timestampToDataIndex.bind(TSS);
-      const wMs = () => TFMIN[tf] * MINUTE,
+      const wMs = (timestamp) =>
+          Number.isFinite(timestamp)
+            ? candleEnd(timestamp, tf) - candleStart(timestamp, tf)
+            : TFMIN[tf] * MINUTE,
         isTag = (t) => typeof t === 'number' && t % 1000 === 7;
       function tagToIdx(t) {
         const L = chart.getDataList(),
           n = L.length;
         if (!n) return 0;
-        const c = t - 7,
-          w = wMs();
-        if (c < L[0].timestamp) return (c - L[0].timestamp - w / 2) / w;
+        const c = t - 7;
+        if (c < L[0].timestamp) {
+          const width = wMs(L[0].timestamp);
+          return (c - L[0].timestamp) / width - 0.5;
+        }
         let a = 0,
           b = n - 1;
         while (a < b) {
@@ -1384,19 +1443,17 @@
           if (L[m].timestamp <= c) a = m;
           else b = m - 1;
         }
-        const off = c - L[a].timestamp;
+        const off = c - L[a].timestamp,
+          w = wMs(L[a].timestamp);
         return a + (a === n - 1 ? off - w / 2 : Math.min(off - w / 2, w / 2)) / w;
       }
       function idxToTag(x) {
         const L = chart.getDataList(),
           n = L.length;
         if (!n || !isFinite(x)) return undefined;
-        const w = wMs(),
-          j = Math.round(x);
-        let c;
-        if (j < 0) c = L[0].timestamp + w / 2 + x * w;
-        else if (j > n - 1) c = L[n - 1].timestamp + w / 2 + (x - (n - 1)) * w;
-        else c = L[j].timestamp + w / 2 + (x - j) * w;
+        const j = Math.max(0, Math.min(n - 1, Math.round(x)));
+        const stamp = L[j].timestamp;
+        const c = stamp + (0.5 + x - j) * wMs(stamp);
         return Math.round(c / 1000) * 1000 + 7;
       }
       TSS.timestampToDataIndex = (t) => (isTag(t) ? tagToIdx(t) : _t2i(t));
@@ -1405,7 +1462,7 @@
         const ts = p.timestamp;
         if (isTag(ts)) return { timestamp: ts, value: p.value };
         if (typeof ts === 'number')
-          return { timestamp: Math.round((ts + wMs() / 2) / 1000) * 1000 + 7, value: p.value }; // plain bar-open time of the current timeframe
+          return { timestamp: Math.round((ts + wMs(ts) / 2) / 1000) * 1000 + 7, value: p.value }; // plain bar-open time of the current timeframe
         if (typeof p.dataIndex === 'number' && chart.getDataList().length) {
           const t = idxToTag(p.dataIndex);
           if (t !== undefined) return { timestamp: t, value: p.value };
@@ -1484,7 +1541,7 @@
         for (const field of ['open', 'high', 'low', 'close']) {
           $('bar-' + field).textContent = bar ? bar[field].toFixed(PREC) : '–';
         }
-        $('bar-timeframe').textContent = tf;
+        $('bar-timeframe').textContent = timeframeLabel(tf);
       }
       chart.subscribeAction('onCrosshairChange', ({ dataIndex }) => {
         hoveredBarIndex = dataIndex;
@@ -1494,8 +1551,14 @@
         hoveredBarIndex = null;
         updateCandleReadout();
       });
+      const legacyDrawingTheme = theme === 'light' ? 'light' : 'dark';
+      let drawingThemeReady = false;
+
       function setTheme(t) {
+        const recolour = drawingThemeReady && theme !== t;
+        if (recolour) saveDraw();
         theme = t;
+        if (recolour) flipDrawingInk();
         LS.set('theme', t);
         const P = PAL[t];
         document.body.classList.toggle('dark', t === 'dark');
@@ -1665,7 +1728,7 @@
         }
         const T = list[n - 1].timestamp / 1000,
           t0 = list[0].timestamp / 1000,
-          t1 = T + TFMIN[tf] * 60,
+          t1 = candleEnd(T * 1000, tf) / 1000,
           lastT = m1.length ? m1[m1.length - 1][0] : T;
         const X = (t) => px(t, 1).x,
           Y = (v) => px(T, v).y;
@@ -1885,35 +1948,70 @@
         },
         { needDefaultPointFigure: false },
       );
-      // cup: a rounded U between the two corners you drag (drag upwards for an upside-down cup), with the same 8 handles as a rectangle
+      // Keep the overlay name so saved Cup drawings and templates use the new silhouette.
+      const cocktailOutline = [
+        [7, 5],
+        [93, 5],
+        [96, 6],
+        [96, 8],
+        [94, 11],
+        [57, 48],
+        [55, 52],
+        [55, 94],
+        [77, 94],
+        [80, 95],
+        [81, 97],
+        [80, 99],
+        [77, 100],
+        [23, 100],
+        [20, 99],
+        [19, 97],
+        [20, 95],
+        [23, 94],
+        [45, 94],
+        [45, 52],
+        [43, 48],
+        [6, 11],
+        [4, 8],
+        [4, 6],
+      ];
       reg(
         'litCup',
         3,
-        ({ coordinates: c, overlay }) => {
-          if (c.length < 2) return [];
-          const xa = Math.min(c[0].x, c[1].x),
-            xb = Math.max(c[0].x, c[1].x),
-            ra = c[0].y,
-            bt = c[1].y,
-            xm = (xa + xb) / 2,
-            rx = (xb - xa) / 2,
-            pts = [],
-            t = lblOf(overlay);
-          for (let i = 0; i <= 48; i++) {
-            const th = (Math.PI * i) / 48;
-            pts.push({ x: xm + rx * Math.cos(th), y: ra + (bt - ra) * Math.sin(th) });
-          } // right rim -> bottom -> left rim
-          const poly = { type: 'polygon', attrs: { coordinates: pts } };
-          return t
+        ({ coordinates, overlay }) => {
+          if (coordinates.length < 2) return [];
+          const [a, b] = coordinates;
+          const left = Math.min(a.x, b.x);
+          const width = Math.abs(a.x - b.x);
+          const height = b.y - a.y;
+          const colour = overlay.styles?.polygon?.borderColor || PAL[theme].mono;
+          const shape = {
+            type: 'polygon',
+            attrs: {
+              coordinates: cocktailOutline.map(([x, y]) => ({
+                x: left + (x * width) / 100,
+                y: a.y + (y * height) / 100,
+              })),
+            },
+            styles: { style: 'fill', color: colour },
+          };
+          const label = lblOf(overlay);
+          return label
             ? [
-                poly,
+                shape,
                 {
                   type: 'text',
                   ignoreEvent: true,
-                  attrs: { x: xm, y: ra + (bt - ra) * 0.45, text: t, align: 'center', baseline: 'middle' },
+                  attrs: {
+                    x: left + width / 2,
+                    y: b.y + Math.sign(height || 1) * 8,
+                    text: label,
+                    align: 'center',
+                    baseline: height < 0 ? 'bottom' : 'top',
+                  },
                 },
               ]
-            : poly;
+            : shape;
         },
         { needDefaultPointFigure: false },
       );
@@ -2202,11 +2300,47 @@
         }
         return JSON.stringify(out);
       }
+      function flipInk(styles) {
+        if (typeof styles === 'string') {
+          const match = /^#(000000|ffffff)([0-9a-f]{2})?$|^#(000|fff)$/i.exec(styles);
+          if (!match) return styles;
+          return (match[1] || match[3])[0] === '0'
+            ? '#ffffff' + (match[2] || '')
+            : '#000000' + (match[2] || '');
+        }
+        if (Array.isArray(styles)) return styles.map(flipInk);
+        if (styles && typeof styles === 'object') {
+          return Object.fromEntries(Object.entries(styles).map(([key, value]) => [key, flipInk(value)]));
+        }
+        return styles;
+      }
+
+      function flipDrawingInk() {
+        for (const overlay of Object.values(REG)) {
+          chart.overrideOverlay({ id: overlay.id, styles: flipInk(overlay.styles) });
+        }
+        dcol = flipInk(dcol);
+        $('col').value = dcol;
+        hist = hist.map((entry) =>
+          JSON.stringify(
+            JSON.parse(entry).map((drawing) => ({
+              ...drawing,
+              styles: flipInk(drawing.styles),
+            })),
+          ),
+        );
+        updPanel();
+        drawListSoon();
+        saveStateSoon();
+        saveDraw(true);
+      }
+
       function saveDraw(noHist) {
-        if (!sym) return;
+        if (!sym || !hist.length) return;
         try {
           const j = serial();
           LS.set('draw-' + encodeURIComponent(sym), j);
+          LS.set('draw-theme-' + encodeURIComponent(sym), theme);
           if (!noHist && j !== hist[hi]) {
             hist.length = hi + 1;
             hist.push(j);
@@ -2277,10 +2411,16 @@
       function restoreDraw() {
         restoring = true;
         try {
-          for (const d of JSON.parse(LS.get('draw-' + encodeURIComponent(sym), '[]') || '[]')) ovl(d);
+          const key = encodeURIComponent(sym);
+          const savedTheme = LS.get('draw-theme-' + key, legacyDrawingTheme);
+          for (const drawing of JSON.parse(LS.get('draw-' + key, '[]'))) {
+            if (savedTheme !== theme) drawing.styles = flipInk(drawing.styles);
+            ovl(drawing);
+          }
         } catch (e) {}
         restoring = false;
         histReset();
+        saveDraw(true);
       }
       function ovl(o) {
         const fresh = !o.points;
@@ -2401,6 +2541,7 @@
       }
       function tool(n) {
         const o = { name: n };
+        if (n === 'litCup') o.styles = SF(n, theme === 'dark' ? '#ffffff' : '#000000');
         if (picking) setPick(false);
         if (loading || !chart.getDataList().length) return st('Wait for candle data before drawing.');
         if (drawing) cancelDraw();
@@ -3201,7 +3342,7 @@
       // ---------- drawings panel: every drawing in one list, double-click to go to it ----------
       const DNAMES = {
         segment: 'Trendline',
-        litCup: 'Cup',
+        litCup: 'Cocktail marker',
         litCallout: 'Text + pointer',
         litRect: 'Rectangle',
         litCircle: 'Circle',
@@ -3312,11 +3453,11 @@
             return st('Could not load drawing history.');
           }
           if (selectedToken !== token) return;
-          if (!older.length) return st('This drawing is older than the available price history.');
-          chart.applyMoreData(older, hasMore(older));
+          if (!older.bars.length) return st('This drawing is older than the available price history.');
+          chart.applyMoreData(older.bars, older.more);
           if (chart.getDataList()[0].timestamp >= previous) return;
         }
-        if (isReplay() && first - wMs() / 2 > replayAt)
+        if (isReplay() && candleStart(first - 7, tf) > replayAt)
           return st('This drawing is ahead of the replay cursor.');
         centerOn((tagToIdx(first) + tagToIdx(last)) / 2);
         sel = id;
@@ -3487,11 +3628,67 @@
 
       // The chart uses broker wall-clock timestamps encoded as UTC by the MT4 server.
       const DAY = 1440 * MINUTE;
-      const candleStart = (timestamp, timeframe) => {
-        const offset = timeframe === 'W1' ? 4 * DAY : 0; // Mondays
+      const TIMEFRAME_UNITS = { M: 1, H: 60, D: 1440, W: 10080 };
+      const MAX_TIMEFRAME = 10080 * 52;
+
+      function registerTimeframe(key) {
+        if (Object.hasOwn(TFMIN, key)) return true;
+        const match = /^([MHDW])([1-9][0-9]*)$/.exec(key);
+        if (!match) return false;
+        const minutes = TIMEFRAME_UNITS[match[1]] * Number(match[2]);
+        if (minutes > MAX_TIMEFRAME) return false;
+        TFMIN[key] = minutes;
+        return true;
+      }
+
+      function timeframeLabel(timeframe) {
+        if (timeframe === 'MN1') return '1M';
+        if (TFS.includes(timeframe)) return timeframe;
+        const unit = timeframe[0];
+        return timeframe.slice(1) + (unit === 'M' ? 'm' : unit);
+      }
+
+      function parseTimeframe(input) {
+        const match = /^\s*([1-9][0-9]*)\s*(m|min|[hHdDwW]|M|MO)?\s*$/.exec(input);
+        if (!match) return null;
+        const count = Number(match[1]);
+        const unit = match[2] || 'm';
+        if (unit === 'M' || unit === 'MO') return count === 1 ? { key: 'MN1', label: '1 month' } : null;
+        const minutes = count * TIMEFRAME_UNITS[unit === 'min' ? 'M' : unit.toUpperCase()];
+        if (minutes > MAX_TIMEFRAME) return null;
+        const canonicalUnit = ['W', 'D', 'H', 'M'].find((kind) => minutes % TIMEFRAME_UNITS[kind] === 0);
+        const key = canonicalUnit + minutes / TIMEFRAME_UNITS[canonicalUnit];
+        const name = { m: 'minute', min: 'minute', h: 'hour', d: 'day', w: 'week' }[unit.toLowerCase()];
+        return { key, label: count + ' ' + name + (count === 1 ? '' : 's') };
+      }
+
+      // Broker wall time is already encoded as UTC. Monthly bars start on the first
+      // at broker midnight, and weeks start on Monday.
+      function candleStart(timestamp, timeframe) {
+        if (timeframe === 'MN1') {
+          const date = new Date(timestamp);
+          return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+        }
+        const offset = timeframe.startsWith('W') ? 4 * DAY : 0;
         const width = TFMIN[timeframe] * MINUTE;
         return Math.floor((timestamp - offset) / width) * width + offset;
-      };
+      }
+
+      function candleEnd(timestamp, timeframe) {
+        if (timeframe === 'MN1') {
+          const date = new Date(timestamp);
+          return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+        }
+        return candleStart(timestamp, timeframe) + TFMIN[timeframe] * MINUTE;
+      }
+
+      function feedTimeframe(timeframe) {
+        if (Object.hasOwn(NATIVE, timeframe)) return timeframe;
+        if (timeframe === 'MN1') return 'D1';
+        return Object.keys(NATIVE)
+          .reverse()
+          .find((source) => TFMIN[timeframe] % NATIVE[source] === 0);
+      }
 
       function addToCandles(candles, bar, timeframe) {
         const timestamp = candleStart(bar.timestamp, timeframe);
@@ -3548,31 +3745,43 @@
         return pages.reverse().flat();
       }
 
-      async function olderCandles(before) {
-        if (isReplay()) {
-          const candles = replay?.candles || [];
-          const end = indexAfter(candles, before - 1);
-          return candles.slice(Math.max(0, end - MORE), end);
+      async function fetchChartPage(symbol, timeframe, limit, before) {
+        const source = feedTimeframe(timeframe);
+        const size =
+          source === timeframe
+            ? limit
+            : Math.min(20000, Math.max(limit, Math.ceil((2 * TFMIN[timeframe]) / NATIVE[source])));
+        let raw = await fetchCandles(symbol, source, size, before);
+        let more = raw.length === size;
+        if (source === timeframe || !raw.length) return { bars: raw, raw, source, more };
+
+        const newestBucket = candleStart(raw.at(-1).timestamp, timeframe);
+        // A very wide bucket can contain an entire API page. Finish loading it
+        // before displaying its open and volume or deciding whether history remains.
+        while (more && raw[0].timestamp > newestBucket) {
+          const older = await fetchCandles(symbol, source, size, raw[0].timestamp);
+          more = older.length === size;
+          raw = older.concat(raw);
         }
-        if (tf !== 'W1') return fetchCandles(sym, tf, MORE, before);
-        const daily = await fetchCandles(sym, 'D1', MORE, before);
-        const weekly = aggregate(daily, 'W1');
-        // A full page can start in the middle of a week. Load that week with the next page.
-        if (daily.length === MORE) weekly.shift();
-        return weekly;
+        const bars = aggregate(raw, timeframe);
+        if (more && raw[0].timestamp !== bars[0].timestamp) bars.shift();
+        return { bars, raw, source, more };
       }
 
-      function hasMore(bars) {
-        if (isReplay()) return (replay?.candles[0]?.timestamp ?? Infinity) < bars[0]?.timestamp;
-        return tf === 'W1' ? bars.length > 0 : bars.length >= MORE;
+      async function olderCandles(before) {
+        if (!isReplay()) return fetchChartPage(sym, tf, MORE, before);
+        const candles = replay?.candles || [];
+        const end = indexAfter(candles, before - 1);
+        const start = Math.max(0, end - MORE);
+        return { bars: candles.slice(start, end), more: start > 0 };
       }
 
       chart.loadMore(async (before) => {
         if (before == null || loading) return;
         const request = token;
         try {
-          const bars = await olderCandles(before);
-          if (request === token) chart.applyMoreData(bars, hasMore(bars));
+          const { bars, more } = await olderCandles(before);
+          if (request === token) chart.applyMoreData(bars, more);
         } catch (e) {
           if (request === token) {
             chart.applyMoreData([], true);
@@ -3618,12 +3827,21 @@
         return new WebSocket(protocol + '//' + location.host + '/ws?' + query);
       }
 
-      function connectLive(request, daily, minuteUpdates) {
-        const live = (ws = openFeed(tf === 'W1' ? 'D1' : tf));
+      function connectLive(request, source, raw, minuteUpdates) {
+        const live = (ws = openFeed(source));
+        const timeframe = tf;
+        let latest = raw.at(-1);
+        const olderBars =
+          latest && source !== timeframe
+            ? aggregate(
+                raw.slice(indexAfter(raw, candleStart(latest.timestamp, timeframe) - 1), -1),
+                timeframe,
+              )
+            : [];
         live.onopen = () => {
           if (request !== token) return;
           setStatus('live');
-          st(sym + ' · ' + tf + ' · Live · Broker time');
+          st(sym + ' · ' + timeframeLabel(tf) + ' · Live · Broker time');
         };
         const recover = (delay) => {
           if (request !== token) return;
@@ -3647,21 +3865,29 @@
             return;
           }
           if (message.type !== 'tick') return;
-          if (tf === 'W1') {
-            const start = candleStart(message.bar.timestamp, 'W1');
-            if (daily.at(-1)?.timestamp === message.bar.timestamp) daily[daily.length - 1] = message.bar;
-            else daily.push(message.bar);
-            const from = indexAfter(daily, start - 1);
-            chart.updateData(aggregate(daily.slice(from), 'W1')[0]);
+          if (source !== timeframe) {
+            const bar = message.bar;
+            if (latest && bar.timestamp < latest.timestamp) return;
+            if (latest && bar.timestamp > latest.timestamp) {
+              if (candleStart(bar.timestamp, timeframe) !== candleStart(latest.timestamp, timeframe)) {
+                olderBars.length = 0;
+              } else {
+                addToCandles(olderBars, latest, timeframe);
+              }
+            }
+            latest = bar;
+            const current = olderBars.map((bar) => ({ ...bar }));
+            addToCandles(current, latest, timeframe);
+            chart.updateData(current[0]);
           } else {
             chart.updateData(message.bar);
           }
-          if (tf === 'M1') handleMinute(message.bar);
+          if (source === 'M1') handleMinute(message.bar);
           quotes[sym] = [message.bid, message.ask];
           showQuote(...quotes[sym]);
           dirty = 1;
         };
-        if (tf === 'M1') return;
+        if (source === 'M1') return;
         const minutes = (ws1 = openFeed('M1'));
         minutes.onmessage = (event) => {
           if (request !== token) return;
@@ -3680,17 +3906,15 @@
 
       async function loadLive(request) {
         const timeframe = tf;
-        const daily = timeframe === 'W1' ? await fetchCandles(sym, 'D1', PAGE) : null;
-        const bars = daily ? aggregate(daily, 'W1') : await fetchCandles(sym, timeframe, PAGE);
+        const { bars, raw, source, more } = await fetchChartPage(sym, timeframe, PAGE);
         if (request !== token) return;
-        if (daily?.length === PAGE) bars.shift();
-        chart.applyNewData(bars, daily ? daily.length === PAGE : bars.length >= PAGE);
+        chart.applyNewData(bars, more);
         resetTimings(timeframe === 'M1' ? bars : []);
         showQuote(...(quotes[sym] || []));
         loading = false;
         updateReplayControls();
         const minuteUpdates = { pending: true, bars: [] };
-        connectLive(request, daily, minuteUpdates);
+        connectLive(request, source, raw, minuteUpdates);
         try {
           const minutes = await getMinutes(sym, request, 5);
           if (request === token) {
@@ -3720,8 +3944,7 @@
         let prior = [];
         if (timeframe !== 'M1') {
           const firstBucket = candleStart(minutes[0].timestamp, timeframe);
-          const older = await fetchCandles(symbol, timeframe === 'W1' ? 'D1' : timeframe, 20000, firstBucket);
-          prior = timeframe === 'W1' ? aggregate(older, 'W1') : older;
+          prior = (await fetchChartPage(symbol, timeframe, 20000, firstBucket)).bars;
         }
         if (request !== token) return;
         // Historical higher-timeframe bars are safe only before the first M1 bucket.
@@ -3761,7 +3984,7 @@
         $('dt').value = new Date(replayAt).toISOString().slice(0, 16);
         LS.set('replay', String(replayAt));
         updateReplayControls();
-        st(sym + ' · ' + tf + ' · Replay · ' + fmtD(replayAt) + ' broker time' + note);
+        st(sym + ' · ' + timeframeLabel(tf) + ' · Replay · ' + fmtD(replayAt) + ' broker time' + note);
       }
 
       function setInstrument() {
@@ -3780,12 +4003,15 @@
         stop();
         hoveredBarIndex = null;
         setStatus('loading');
-        document.title = sym + ' ' + tf + ' · KLine';
-        for (const button of $('tfs').children) {
+        document.title = sym + ' ' + timeframeLabel(tf) + ' · KLine';
+        for (const button of $('tfs').querySelectorAll('[data-tf]')) {
           const selected = button.dataset.tf === tf;
           button.classList.toggle('on', selected);
           button.setAttribute('aria-pressed', String(selected));
         }
+        const custom = !TFS.includes(tf);
+        customTimeframe.textContent = custom ? timeframeLabel(tf) : '…';
+        customTimeframe.classList.toggle('on', custom);
         setInstrument();
         updateCandleReadout();
         st(isReplay() ? 'Loading MT4 minute history…' : 'Loading live chart…');
@@ -3850,7 +4076,7 @@
       function nextBar() {
         if (!replay || loading) return;
         const { minutes, cursor } = replay;
-        const endOfBar = (timestamp) => candleStart(timestamp, tf) + wMs() - 1;
+        const endOfBar = (timestamp) => candleEnd(timestamp, tf) - 1;
         let end = indexAfter(minutes, endOfBar(minutes[cursor].timestamp)) - 1;
         if (end === cursor && minutes[cursor + 1]) {
           end = indexAfter(minutes, endOfBar(minutes[cursor + 1].timestamp)) - 1;
@@ -3872,7 +4098,18 @@
         }
         if ($('pl').disabled) return;
         $('pl').textContent = 'Pause';
-        timer = setInterval(() => advance(Number($('sp').value)), 1000);
+        let elapsedSteps = 0;
+        timer = setInterval(() => {
+          const speed = $('sp').value;
+          const byCandle = speed.startsWith('c');
+          elapsedSteps += Number(byCandle ? speed.slice(1) : speed) / 5;
+          const steps = Math.floor(elapsedSteps + 1e-9);
+          elapsedSteps -= steps;
+          if (!steps) return;
+          if (byCandle) {
+            for (let index = 0; index < steps && timer; index++) nextBar();
+          } else advance(steps);
+        }, 200);
       }
 
       let picking = false,
@@ -3894,7 +4131,8 @@
           st('Pick a candle to start replay. Esc cancels.');
         } else if (wasPicking) {
           if (replay) updateReplayPosition();
-          else if ($('connection').classList.contains('live')) st(sym + ' · ' + tf + ' · Live · Broker time');
+          else if ($('connection').classList.contains('live'))
+            st(sym + ' · ' + timeframeLabel(tf) + ' · Live · Broker time');
         }
       }
 
@@ -3939,29 +4177,71 @@
           if (pickDown && Math.hypot(event.clientX - pickDown[0], event.clientY - pickDown[1]) > 4) return;
           const candle = candleAt(event);
           if (!candle) return st('Click on a candle to start replay.');
-          const end = candle.timestamp + wMs() - MINUTE;
+          const end = candleEnd(candle.timestamp, tf) - MINUTE;
           seekReplay(isReplay() ? Math.min(end, replayAt) : end);
         },
         true,
       );
 
       function setTf(timeframe) {
-        if (tf === timeframe || !Object.hasOwn(TFMIN, timeframe)) return;
+        if (tf === timeframe || !registerTimeframe(timeframe)) return;
         if (drawing) cancelDraw();
         if (picking) setPick(false);
         fixAll();
         tf = timeframe;
         LS.set('tf', tf);
+        updateSpeedOptions();
+        drawInd();
         load();
       }
 
       for (const timeframe of TFS) {
         const button = document.createElement('button');
-        button.textContent = timeframe;
+        button.textContent = timeframeLabel(timeframe);
+        if (timeframe === 'MN1') button.title = 'One month';
         button.dataset.tf = timeframe;
         button.onclick = () => setTf(timeframe);
         $('tfs').appendChild(button);
       }
+      const customTimeframe = document.createElement('button');
+      customTimeframe.type = 'button';
+      customTimeframe.title = 'Choose timeframe (type a number)';
+      customTimeframe.setAttribute('aria-label', 'Choose a custom timeframe');
+      customTimeframe.setAttribute('aria-haspopup', 'dialog');
+      customTimeframe.textContent = '…';
+      customTimeframe.onclick = () => openTimeframeDialog();
+      $('tfs').appendChild(customTimeframe);
+
+      function openTimeframeDialog(seed = '') {
+        const dialog = $('timeframe-dialog');
+        if (!dialog.open) dialog.showModal();
+        const input = $('timeframe-input');
+        input.value = seed;
+        updateTimeframeDialog();
+        input.focus();
+        input.setSelectionRange(seed.length, seed.length);
+      }
+
+      function updateTimeframeDialog() {
+        const raw = $('timeframe-input').value.trim();
+        const parsed = parseTimeframe(raw);
+        const invalid = Boolean(raw && !parsed);
+        $('timeframe-input').setAttribute('aria-invalid', String(invalid));
+        $('timeframe-message').classList.toggle('invalid', invalid);
+        $('timeframe-message').textContent =
+          parsed?.label || (invalid ? 'Enter a timeframe up to 52 weeks.' : '');
+        return parsed;
+      }
+
+      $('timeframe-input').oninput = updateTimeframeDialog;
+      $('timeframe-cancel').onclick = () => $('timeframe-dialog').close();
+      $('timeframe-form').onsubmit = (event) => {
+        event.preventDefault();
+        const parsed = updateTimeframeDialog();
+        if (!parsed) return;
+        setTf(parsed.key);
+        $('timeframe-dialog').close();
+      };
 
       $('sym').onchange = () => {
         if (drawing) cancelDraw();
@@ -4009,8 +4289,30 @@
       $('pl').onclick = play;
       $('undo').onclick = undo;
       $('redo').onclick = redo;
-      $('sp').value = LS.get('replay-speed', '5');
-      if (!$('sp').value) $('sp').value = '5';
+      function updateSpeedOptions() {
+        const options = [
+          ['1', '1m/s'],
+          ['5', '5m/s'],
+          ['15', '15m/s'],
+          ['60', '1h/s'],
+          ['240', '4h/s'],
+        ];
+        if (TFMIN[tf] > 1) {
+          options.unshift(
+            ...[1, 2, 5, 10].map((count) => [
+              'c' + count,
+              count + (count === 1 ? ' candle/s' : ' candles/s'),
+            ]),
+          );
+        }
+        const speed = $('sp');
+        speed.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+        const saved = LS.get('replay-speed', '5');
+        const fallback = saved.startsWith('c')
+          ? options.find(([value]) => Number(value) >= Number(saved.slice(1)))?.[0] || '5'
+          : '5';
+        speed.value = options.some(([value]) => value === saved) ? saved : fallback;
+      }
       $('sp').onchange = () => LS.set('replay-speed', $('sp').value);
 
       const IND = [
@@ -4025,27 +4327,19 @@
       function drawInd() {
         const rows = indicatorsCollapsed
           ? ''
-          : IND.map(
-              ([key, name]) =>
-                '<div class="row' +
-                (VIS[key] ? '' : ' off') +
-                '"><button data-vis="' +
-                key +
-                '" aria-label="Toggle ' +
-                name +
-                '" aria-pressed="' +
-                Boolean(VIS[key]) +
-                '">' +
-                (VIS[key] ? '●' : '○') +
-                '</button>' +
-                '<span>' +
-                name +
-                '</span>' +
-                (key === 'tim' || key === 'wm'
+          : IND.map(([key, name]) => {
+              const autoHidden = key === 'tim' && TFMIN[tf] > 15;
+              const visible = VIS[key] && !autoHidden;
+              const title = autoHidden ? ' title="Hidden above 15 minutes"' : '';
+              const settings =
+                key === 'tim' || key === 'wm'
                   ? '<button data-edit="' + key + '" aria-label="' + name + ' settings">⚙</button>'
-                  : '') +
-                '</div>',
-            ).join('');
+                  : '';
+              return `<div class="row${visible ? '' : ' off'}"${title}>
+                <button data-vis="${key}" aria-label="Toggle ${name}" aria-pressed="${Boolean(VIS[key])}">${visible ? '●' : '○'}</button>
+                <span>${name}</span>${settings}
+              </div>`;
+            }).join('');
         $('ind').innerHTML =
           rows +
           '<button id="chv" class="chev" aria-expanded="' +
@@ -4143,7 +4437,7 @@
           const rect = field.getBoundingClientRect();
           ctx.fillText(field.textContent, rect.left - bounds.left, rect.top - bounds.top + rect.height / 2);
         }
-        const caption = sym + ' · ' + tf + ' · ' + fmtD(stamp) + ' broker time';
+        const caption = sym + ' · ' + timeframeLabel(tf) + ' · ' + fmtD(stamp) + ' broker time';
         ctx.font = '700 14px system-ui';
         ctx.textBaseline = 'alphabetic';
         const width = ctx.measureText(caption).width + 16;
@@ -4154,7 +4448,12 @@
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (!blob) return st('Could not create the chartshot.');
         const name =
-          sym.replace(/[^\w.-]/g, '_') + '_' + fmtD(stamp).replace(/[ :]/g, '-') + '_' + tf + '.png';
+          sym.replace(/[^\w.-]/g, '_') +
+          '_' +
+          fmtD(stamp).replace(/[ :]/g, '-') +
+          '_' +
+          timeframeLabel(tf) +
+          '.png';
         download(blob, name);
         let copied = false;
         try {
@@ -4354,10 +4653,12 @@
           }
           return;
         }
-        if (/^Digit[1-8]$/.test(event.code)) {
+        if (event.shiftKey && /^Digit[1-8]$/.test(event.code)) {
           const index = Number(event.code.slice(-1)) - 1;
-          if (event.shiftKey) setTf(TFS[index]);
-          else tool(numberedTools[index]);
+          tool(numberedTools[index]);
+        } else if (!event.shiftKey && /^[0-9]$/.test(key)) {
+          event.preventDefault();
+          openTimeframeDialog(key);
         } else if (key === 'escape') {
           if (picking) setPick(false);
           else cancelDraw();
@@ -4422,7 +4723,6 @@
           if (!Object.hasOwn(digits, sym)) sym = info.symbols[0].name;
           $('sym').value = sym;
           LS.set('sym', sym);
-          if (!Object.hasOwn(TFMIN, tf)) tf = 'M15';
           restoreDraw();
           lToggle(LS.get('drawings-open', 'false') === 'true');
           const zoom = Number(LS.get('bar-space', '0'));
@@ -4435,11 +4735,14 @@
         }
       }
       dcol = LS.get('drawing-colour', '#2962ff');
+      if (!registerTimeframe(tf)) tf = 'M15';
+      updateSpeedOptions();
       if (!/^#[0-9a-f]{6}$/i.test(dcol)) dcol = '#2962ff';
       $('col').value = dcol;
       automaticBackup();
       setInterval(automaticBackup, 60000);
       setTheme(theme === 'light' ? 'light' : 'dark');
+      drawingThemeReady = true;
       drawInd();
       setReplayControls(isReplay());
       init();
