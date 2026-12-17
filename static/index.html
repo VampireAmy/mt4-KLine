@@ -917,6 +917,9 @@
       #th {
         margin-left: auto;
       }
+      #rrj[hidden] {
+        display: none;
+      }
       .icon-button {
         display: inline-flex;
         align-items: center;
@@ -1047,7 +1050,12 @@
       <button id="colsv" title="Save this colour">+</button>
       <span id="sws" title="Click to use a colour, right-click to remove"></span>
       <button id="ltog">Drawings</button>
-      <button id="shot" class="icon-button" aria-label="Chartshot" title="Save chartshot as PNG">
+      <button
+        id="shot"
+        class="icon-button"
+        aria-label="Chartshot"
+        title="Save a PNG and attach it to the open journal"
+      >
         <svg
           width="16"
           height="16"
@@ -1064,6 +1072,9 @@
         </svg>
       </button>
       <a class="b" href="journal.html" target="_blank" rel="noopener">Journal</a>
+      <button id="rrj" type="button" title="Send entry, stop and target to the journal" hidden>
+        R:R → Journal
+      </button>
       <span id="bk"
         ><button id="bkb">Backup ▾</button
         ><span id="bkm">
@@ -2694,6 +2705,7 @@
       function updPanel() {
         const o = curOv(),
           n = o && o.name;
+        $('rrj').hidden = n !== 'litRR';
         const hasLbl = SHAPE_LBL.includes(n) || TEXT_LBL.includes(n),
           hasExt = n === 'segment' || n === 'litRect';
         $('ptxt').style.display = hasLbl ? '' : 'none';
@@ -4436,10 +4448,71 @@
         setTimeout(() => URL.revokeObjectURL(url), 4000);
       }
 
+      const journalLink = typeof BroadcastChannel === 'function' ? new BroadcastChannel('lit-link') : null;
+      const journalRequests = new Map();
+      function sendToJournal(message) {
+        if (!journalLink) return Promise.resolve(false);
+        return new Promise((resolve) => {
+          const requestId = crypto.randomUUID?.() || Date.now() + '-' + Math.random();
+          const timeout = setTimeout(() => {
+            journalRequests.delete(requestId);
+            resolve(false);
+          }, 1500);
+          journalRequests.set(requestId, (result) => {
+            clearTimeout(timeout);
+            journalRequests.delete(requestId);
+            resolve(result);
+          });
+          journalLink.postMessage({ ...message, requestId });
+        });
+      }
+      if (journalLink) {
+        journalLink.onmessage = ({ data }) => {
+          if (data?.t === 'shot-ok' || data?.t === 'rr-ok') journalRequests.get(data.requestId)?.(true);
+        };
+      }
+
+      $('rrj').onclick = async () => {
+        const overlay = curOv();
+        if (overlay?.name !== 'litRR') return;
+        const [entryPoint, stopPoint, targetPoint] = overlay.points;
+        const entry = entryPoint?.value;
+        const stop = stopPoint?.value;
+        const tp = targetPoint?.value ?? entry - (stop - entry) * RR_DEFAULT;
+        if (![entry, stop, tp].every(Number.isFinite) || entry === stop) {
+          st('Set distinct entry and stop levels before sending R:R.');
+          return;
+        }
+        $('rrj').disabled = true;
+        try {
+          const sent = await sendToJournal({
+            t: 'rr',
+            entry: entry.toFixed(PREC),
+            stop: stop.toFixed(PREC),
+            tp: tp.toFixed(PREC),
+          });
+          st(
+            sent
+              ? 'R:R levels added to the journal.'
+              : 'Open the journal in Live, Demo, or Backtest to send R:R.',
+          );
+        } finally {
+          $('rrj').disabled = false;
+        }
+      };
+
       $('shot').onclick = async () => {
         const newest = chart.getDataList().at(-1);
         if (!newest) return st('Nothing to capture yet.');
         const stamp = isReplay() ? replayAt : newest.timestamp;
+        const journalTimeframe = { MN1: 'MN', W1: 'W', D1: 'D' }[tf] || tf;
+        const name =
+          sym.replace(/[^\w.-]/g, '_') +
+          '_' +
+          fmtD(stamp).replace(/[ :]/g, '-') +
+          '_' +
+          timeframeLabel(tf) +
+          '.png';
         const bounds = wrap.getBoundingClientRect(),
           scale = devicePixelRatio || 1;
         const canvas = document.createElement('canvas');
@@ -4471,20 +4544,24 @@
         ctx.fillText(caption, 16, bounds.height - 40);
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (!blob) return st('Could not create the chartshot.');
-        const name =
-          sym.replace(/[^\w.-]/g, '_') +
-          '_' +
-          fmtD(stamp).replace(/[ :]/g, '-') +
-          '_' +
-          timeframeLabel(tf) +
-          '.png';
         download(blob, name);
+        const delivery = sendToJournal({
+          t: 'shot',
+          tf: journalTimeframe,
+          dataUrl: canvas.toDataURL('image/jpeg', 0.92),
+        });
         let copied = false;
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           copied = true;
         } catch (e) {}
-        st('Chartshot saved' + (copied ? ' and copied to the clipboard' : '') + '.');
+        const attached = await delivery;
+        st(
+          'Chartshot saved' +
+            (attached ? ' and added to Price Behavior' : '') +
+            (copied ? ' · Copied to clipboard' : '') +
+            '.',
+        );
       };
 
       function saveStateSoon() {
