@@ -7,6 +7,7 @@ timeframe from history + live ticks, and serves them to a KLineChart page:
   GET  /api/symbols                              symbols, digits, last quote
   GET  /api/candles?symbol=EURUSD&tf=M15         candles (KLineChart format)
        &limit=2000&before=<timestamp_ms>         optional: page back in time
+       &since=<timestamp_ms>                    optional: include changes from this time
   GET  /api/ticks?symbol=EURUSD&from_time=<timestamp_ms>  recorded quotes for replay
   WS   /ws?symbol=EURUSD&tf=M15                  live updates; send
        {"symbol": "GBPUSD", "tf": "H1"} to switch without reconnecting
@@ -23,9 +24,11 @@ import glob
 import json
 import os
 from bisect import bisect_left
+from collections import deque
 from contextlib import asynccontextmanager
 from math import isfinite
 from pathlib import Path
+from uuid import uuid4
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -47,11 +50,16 @@ class Symbol:
         self.offset = 0                     # server UTC offset in seconds (info only)
         self.bars = {tf: [] for tf in PERIODS}   # [ts_ms, o, h, l, c, v]
         self.ready_mtime = None
+        self.available = False
+        self.tick_session = None
+        self.snapshot_offset = 0
         self.tick_pos = 0
         self.ticks = []                     # [broker timestamp ms, bid, ask]
         self.bid = self.ask = self.tick_time = None
         self.dirty = False
-        self.reset = False
+        self.refresh = None
+        self.waiting = False
+        self.revisions = deque(maxlen=32)
 
 
 class Client:
@@ -75,6 +83,22 @@ def quote_json(sym, timeframe):
             "time": sym.tick_time, "bar": bar_json(bars[-1])}
 
 
+def history_update(sym, previous=None):
+    revision = sym.revisions[-1][0]
+    if previous is None:
+        return {"type": "reset", "revision": revision, "from": sym.refresh}
+    if previous == revision:
+        return {"type": "snapshot", "revision": revision, "from": {}}
+    changes = None
+    for version, cutoffs in sym.revisions:
+        if changes is not None:
+            for tf, timestamp in cutoffs.items():
+                changes[tf] = min(changes.get(tf, timestamp), timestamp)
+        elif version == previous:
+            changes = {}
+    return {"type": "snapshot", "revision": revision, "from": changes}
+
+
 # ---------------------------------------------------------------- file reading
 def read_candles(path):
     rows = []
@@ -94,34 +118,77 @@ def read_candles(path):
     return rows
 
 
+def replace_snapshot(old, snapshot):
+    """Keep older bars and replace the portion covered by the broker snapshot."""
+    cut = bisect_left(old, snapshot[0][0], key=lambda bar: bar[0])
+    tail = old[cut:]
+    changed = None
+    for prior, current in zip(tail, snapshot):
+        if prior != current:
+            changed = min(prior[0], current[0])
+            break
+    else:
+        common = min(len(tail), len(snapshot))
+        if len(tail) != len(snapshot):
+            changed = (tail if len(tail) > len(snapshot) else snapshot)[common][0]
+    return (old[:cut] + snapshot)[-MAX_BARS:], changed
+
+
 def check_ready():
-    """(Re)load a symbol whenever its ready_<SYM>.txt is new or changed (EA restarted)."""
+    """Publish complete exporter snapshots and keep previously loaded history."""
+    seen = set()
     for rp in glob.glob(os.path.join(DATA_DIR, "ready_*.txt")):
         name = os.path.basename(rp)[6:-4]
         try:
             mtime = os.stat(rp).st_mtime_ns
         except FileNotFoundError:
             continue
+        seen.add(name)
         sym = symbols.get(name)
-        if sym is not None and sym.ready_mtime == mtime:
+        if sym is not None and sym.available and sym.ready_mtime == mtime:
             continue
         try:
             with open(rp, encoding="ascii", errors="ignore") as f:
-                offset, digits = f.read().strip().split(",")[:2]
-            offset, digits = int(offset), int(digits)
+                fields = f.read().strip().split(",")
+            offset, digits = map(int, fields[:2])
+            session = fields[3] if len(fields) >= 8 else str(mtime)
+            boundary = int(fields[4]) if len(fields) >= 8 else 0
+            bid, ask, quote_time = (
+                (float(fields[5]), float(fields[6]), int(fields[7]))
+                if len(fields) >= 8 else (None, None, None)
+            )
+            snapshots = {tf: read_candles(os.path.join(DATA_DIR, f"hist_{name}_{tf}.csv")) for tf in PERIODS}
+            if os.stat(rp).st_mtime_ns != mtime or not any(snapshots.values()):
+                continue
+            if len(fields) >= 8 and not all(snapshots.values()):
+                continue
         except (ValueError, OSError):
-            continue                        # file mid-write, try again next pass
+            continue
         if sym is None:
             sym = symbols[name] = Symbol(name)
         sym.offset, sym.digits = offset, digits
-        for tf in PERIODS:
-            sym.bars[tf] = read_candles(os.path.join(DATA_DIR, f"hist_{name}_{tf}.csv"))
-        sym.tick_pos = 0                    # replay the whole tick log on top of the history
-        sym.ticks = []
-        sym.bid = sym.ask = sym.tick_time = None
+        changes = {}
+        for tf, snapshot in snapshots.items():
+            if snapshot:
+                sym.bars[tf], changed = replace_snapshot(sym.bars[tf], snapshot)
+                if changed is not None:
+                    changes[tf] = changed
+        if sym.tick_session != session:
+            sym.tick_pos = 0
+            sym.ticks = []
+        sym.tick_session = session
+        sym.snapshot_offset = boundary
+        sym.bid, sym.ask, sym.tick_time = bid, ask, quote_time
         sym.ready_mtime = mtime
-        sym.reset = True
+        sym.available = True
+        sym.waiting = False
+        sym.refresh = changes
+        sym.revisions.append((uuid4().hex, changes))
         print(f"loaded {name}: " + ", ".join(f"{tf}={len(b)}" for tf, b in sym.bars.items()))
+    for name, sym in symbols.items():
+        if name not in seen and sym.available:
+            sym.available = False
+            sym.waiting = True
 
 
 def apply_tick(sym, t, bid, ask):
@@ -152,7 +219,6 @@ def read_ticks(sym):
     except FileNotFoundError:
         return
     if size < sym.tick_pos:                 # truncated: EA restarted, reload next pass
-        sym.ready_mtime = None
         return
     if size == sym.tick_pos:
         return
@@ -162,8 +228,12 @@ def read_ticks(sym):
     end = data.rfind(b"\n")
     if end < 0:
         return                              # only a partial line so far
+    position = sym.tick_pos
     sym.tick_pos += end + 1
-    for line in data[:end].decode("ascii", "ignore").splitlines():
+    for row in data[:end + 1].splitlines(keepends=True):
+        row_start = position
+        position += len(row)
+        line = row.decode("ascii", "ignore").strip()
         p = line.split(",")
         if len(p) != 3:
             continue
@@ -178,27 +248,31 @@ def read_ticks(sym):
         # for replay, consistent with how candles ignore out-of-order periods.
         if not sym.ticks or timestamp >= sym.ticks[-1][0]:
             sym.ticks.append((timestamp, bid, ask))
-        apply_tick(sym, t, bid, ask)
+        if row_start >= sym.snapshot_offset:
+            apply_tick(sym, t, bid, ask)
 
 
 # ------------------------------------------------------------------ push loop
 async def broadcast():
     for sym in symbols.values():
-        if not (sym.dirty or sym.reset):
+        if not sym.dirty and sym.refresh is None and not sym.waiting:
             continue
         for c in list(clients):
             if c.symbol != sym.name:
                 continue
             try:
-                if sym.reset:
-                    await c.ws.send_json({"type": "reset"})
+                if sym.waiting:
+                    await c.ws.send_json({"type": "waiting"})
+                elif sym.refresh is not None:
+                    await c.ws.send_json(history_update(sym))
                 else:
                     if quote := quote_json(sym, c.tf):
                         await c.ws.send_json(quote)
             except Exception:
                 if c in clients:
                     clients.remove(c)
-        sym.dirty = sym.reset = False
+        sym.dirty = sym.waiting = False
+        sym.refresh = None
 
 
 async def tailer():
@@ -209,7 +283,7 @@ async def tailer():
                 check_ready()
             n += 1
             for sym in list(symbols.values()):
-                if sym.ready_mtime is not None:
+                if sym.available:
                     read_ticks(sym)
             await broadcast()
         except Exception as e:
@@ -240,13 +314,15 @@ def api_symbols():
 
 
 @app.get("/api/candles")
-def api_candles(symbol: str, tf: str, limit: int = Query(2000, ge=1, le=20000), before: int | None = None):
+async def api_candles(symbol: str, tf: str, limit: int = Query(2000, ge=1, le=20000),
+                      before: int | None = None, since: int | None = None):
     sym = symbols.get(symbol)
     if sym is None or tf not in PERIODS:
         raise HTTPException(404, "unknown symbol or timeframe")
     bars = sym.bars[tf]
     end = len(bars) if before is None else bisect_left(bars, before, key=lambda b: b[0])
-    return [bar_json(b) for b in bars[max(0, end - limit):end]]
+    start = 0 if since is None else bisect_left(bars, since, key=lambda b: b[0])
+    return [bar_json(b) for b in bars[max(start, end - limit):end]]
 
 
 @app.get("/api/ticks")
@@ -255,7 +331,7 @@ async def api_ticks(symbol: str, from_time: int = 0, offset: int | None = Query(
     sym = symbols.get(symbol)
     if sym is None:
         raise HTTPException(404, "unknown symbol")
-    current_generation = str(sym.ready_mtime)
+    current_generation = sym.tick_session
     if offset is not None and generation != current_generation:
         raise HTTPException(409, "tick log changed")
     ticks = sym.ticks
@@ -267,7 +343,7 @@ async def api_ticks(symbol: str, from_time: int = 0, offset: int | None = Query(
 
 
 @app.websocket("/ws")
-async def ws_endpoint(ws: WebSocket, symbol: str, tf: str):
+async def ws_endpoint(ws: WebSocket, symbol: str, tf: str, revision: str | None = None):
     await ws.accept()
     sym = symbols.get(symbol)
     if sym is None or tf not in PERIODS:
@@ -275,7 +351,11 @@ async def ws_endpoint(ws: WebSocket, symbol: str, tf: str):
         return
     c = Client(ws, symbol, tf)
     try:
-        if quote := quote_json(sym, tf):
+        if revision is not None:
+            await ws.send_json(history_update(sym, revision))
+        if not sym.available:
+            await ws.send_json({"type": "waiting"})
+        elif quote := quote_json(sym, tf):
             await ws.send_json(quote)
         clients.append(c)
         while True:

@@ -3958,17 +3958,18 @@
         return response.json();
       }
 
-      function fetchCandles(symbol, timeframe, limit, before) {
+      function fetchCandles(symbol, timeframe, limit, before, since) {
         const query = new URLSearchParams({ symbol, tf: timeframe, limit });
         if (before !== undefined) query.set('before', before);
+        if (since !== undefined) query.set('since', since);
         return getJSON('/api/candles?' + query);
       }
 
-      async function getMinutes(symbol, request, maxPages = Infinity) {
+      async function fetchCandleRange(symbol, timeframe, request, since, maxPages = Infinity) {
         const pages = [];
         let before;
         while (pages.length < maxPages && request === token) {
-          const page = await fetchCandles(symbol, 'M1', 20000, before);
+          const page = await fetchCandles(symbol, timeframe, 20000, before, since);
           if (!page.length) break;
           pages.push(page);
           if (page.length < 20000) break;
@@ -3976,6 +3977,9 @@
         }
         return pages.reverse().flat();
       }
+
+      const getMinutes = (symbol, request, maxPages) =>
+        fetchCandleRange(symbol, 'M1', request, undefined, maxPages);
 
       async function fetchChartPage(symbol, timeframe, limit, before) {
         const source = feedTimeframe(timeframe);
@@ -4013,7 +4017,10 @@
         const request = token;
         try {
           const { bars, more } = await olderCandles(before);
-          if (request === token) chart.applyMoreData(bars, more);
+          if (request === token) {
+            if (!isReplay()) liveMore = more;
+            chart.applyMoreData(bars, more);
+          }
         } catch (e) {
           if (request === token) {
             chart.applyMoreData([], true);
@@ -4056,16 +4063,22 @@
         ws = ws1 = null;
       }
 
-      function openFeed(timeframe) {
+      let liveRevision = null;
+      let liveMore = false;
+
+      function openFeed(timeframe, revision) {
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const query = new URLSearchParams({ symbol: sym, tf: timeframe });
+        if (revision !== undefined) query.set('revision', revision);
         return new WebSocket(protocol + '//' + location.host + '/ws?' + query);
       }
 
       function connectLive(request, source, raw, minuteUpdates) {
-        const live = (ws = openFeed(source));
+        const known = liveRevision?.symbol === sym ? liveRevision.id : '';
+        const live = (ws = openFeed(source, known));
         const timeframe = tf;
         let latest = raw.at(-1);
+        let retry = null;
         const olderBars =
           latest && source !== timeframe
             ? aggregate(
@@ -4073,35 +4086,58 @@
                 timeframe,
               )
             : [];
+
+        function recover() {
+          if (request !== token || retry !== null) return;
+          setStatus('offline');
+          showQuote();
+          st('Live feed disconnected. Reconnecting…');
+          retry = setTimeout(() => {
+            if (request === token) load({});
+          }, 2000);
+        }
+        function handleMinute(bar) {
+          const lastMinute = m1.at(-1)?.[0];
+          if (minuteUpdates.pending) minuteUpdates.bars.push(bar);
+          else if (lastMinute !== undefined && bar.timestamp / 1000 > lastMinute + 60) {
+            // Reconcile gaps once, including when several bars arrived in one server batch.
+            load({ M1: lastMinute * 1000 });
+            return;
+          }
+          onM1(bar);
+        }
+
         live.onopen = () => {
           if (request !== token) return;
           setStatus('live');
           st(sym + ' · ' + timeframeLabel(tf) + ' · Live · Broker time');
         };
-        const recover = (delay) => {
-          if (request !== token) return;
-          setStatus('offline');
-          st('Live feed disconnected. Reconnecting…');
-          setTimeout(() => {
-            if (request === token) load();
-          }, delay);
-        };
-        live.onclose = () => recover(2000);
-        const handleMinute = (bar) => {
-          if (minuteUpdates.pending) minuteUpdates.bars.push(bar);
-          onM1(bar);
-        };
+        live.onclose = recover;
         live.onmessage = (event) => {
           if (request !== token) return;
           const message = JSON.parse(event.data);
-          if (message.type === 'reset') {
-            replaySource = null;
-            load();
+          if (message.type === 'waiting') {
+            setStatus('offline');
+            showQuote();
+            st('Waiting for MT4 to refresh its history…');
+            return;
+          }
+          if (message.type === 'reset' || message.type === 'snapshot') {
+            const previous = liveRevision?.symbol === sym ? liveRevision.id : '';
+            liveRevision = { symbol: sym, id: message.revision };
+            if (message.type === 'reset' || (previous && previous !== message.revision)) {
+              replaySource = null;
+              load(message.from);
+            }
             return;
           }
           if (message.type !== 'tick') return;
+          const bar = message.bar;
+          if (latest && bar.timestamp > latest.timestamp + NATIVE[source] * MINUTE) {
+            load({ [source]: latest.timestamp });
+            return;
+          }
           if (source !== timeframe) {
-            const bar = message.bar;
             if (latest && bar.timestamp < latest.timestamp) return;
             if (latest && bar.timestamp > latest.timestamp) {
               if (candleStart(bar.timestamp, timeframe) !== candleStart(latest.timestamp, timeframe)) {
@@ -4110,17 +4146,16 @@
                 addToCandles(olderBars, latest, timeframe);
               }
             }
-            latest = bar;
             const current = olderBars.map((bar) => ({ ...bar }));
-            addToCandles(current, latest, timeframe);
+            addToCandles(current, bar, timeframe);
             chart.updateData(current[0]);
           } else {
-            chart.updateData(message.bar);
+            chart.updateData(bar);
           }
-          if (source === 'M1') handleMinute(message.bar);
+          latest = bar;
+          if (source === 'M1') handleMinute(bar);
           quotes[sym] = [message.bid, message.ask];
           showQuote(...quotes[sym]);
-          dirty = 1;
         };
         if (source === 'M1') return;
         const minutes = (ws1 = openFeed('M1'));
@@ -4129,31 +4164,71 @@
           const message = JSON.parse(event.data);
           if (message.type === 'tick') handleMinute(message.bar);
         };
-        minutes.onclose = () => {
-          if (request !== token) return;
-          setTimeout(() => {
-            if (request === token && ws1 === minutes) {
-              load();
-            }
-          }, 2000);
-        };
+        minutes.onclose = recover;
       }
 
-      async function loadLive(request) {
+      async function loadLive(request, recovery) {
+        const symbol = sym;
         const timeframe = tf;
-        const { bars, raw, source, more } = await fetchChartPage(sym, timeframe, PAGE);
-        if (request !== token) return;
-        chart.applyNewData(bars, more);
-        resetTimings(timeframe === 'M1' ? bars : []);
-        showQuote(...(quotes[sym] || []));
+        const existing = chart.getDataList();
+        const source = feedTimeframe(timeframe);
+        let bars, raw;
+        if (recovery !== undefined && existing.length) {
+          const latest = existing.at(-1).timestamp;
+          const cutoff =
+            recovery === null ? existing[0].timestamp : Math.min(latest, recovery[source] ?? latest);
+          const since = candleStart(cutoff, timeframe);
+          raw = await fetchCandleRange(symbol, source, request, since);
+          if (request !== token) return;
+          const visible = chart.getVisibleRange();
+          const anchor =
+            visible.to < existing.length
+              ? existing[Math.floor((visible.from + visible.to) / 2)]?.timestamp
+              : null;
+          const cut = indexAfter(existing, (recovery === null ? (raw[0]?.timestamp ?? since) : since) - 1);
+          const tail = source === timeframe ? raw : aggregate(raw, timeframe);
+          bars = existing.slice(0, cut).concat(tail);
+          if (!bars.length) throw new Error('Waiting for MT4 candle history');
+          if (cut >= existing.length - 1 && tail.length) {
+            for (const bar of tail) chart.updateData(bar);
+          } else {
+            chart.applyNewData(bars, liveMore);
+            if (anchor != null) centerOn(indexAfter(bars, anchor) - 1);
+          }
+        } else {
+          const page = await fetchChartPage(symbol, timeframe, PAGE);
+          if (request !== token) return;
+          ({ bars, raw, more: liveMore } = page);
+          chart.applyNewData(bars, liveMore);
+          resetTimings(timeframe === 'M1' ? bars : []);
+        }
+        showQuote(...(quotes[symbol] || []));
         loading = false;
         updateReplayControls();
+
         const minuteUpdates = { pending: true, bars: [] };
+        const oldMinutes = recovery === undefined ? [] : m1;
+        const cutoff = oldMinutes.length
+          ? recovery === null
+            ? oldMinutes[0][0] * 1000
+            : Math.min(oldMinutes.at(-1)[0] * 1000, recovery.M1 ?? Infinity)
+          : undefined;
         connectLive(request, source, raw, minuteUpdates);
         try {
-          const minutes = await getMinutes(sym, request, 5);
+          const minutes = await fetchCandleRange(
+            symbol,
+            'M1',
+            request,
+            cutoff,
+            cutoff === undefined ? 5 : Infinity,
+          );
           if (request === token) {
-            resetTimings(minutes);
+            const start = recovery === null ? (minutes[0]?.timestamp ?? cutoff) : cutoff;
+            const prefix = start === undefined ? [] : oldMinutes.filter((row) => row[0] * 1000 < start);
+            m1 = prefix.concat(minutes.map(timingRow));
+            m1dirty = 0;
+            scanAll();
+            dirty = 1;
             for (const bar of minuteUpdates.bars) onM1(bar);
           }
         } catch (e) {
@@ -4244,7 +4319,7 @@
         chart.setPriceVolumePrecision(PREC, 0);
       }
 
-      async function load() {
+      async function load(recovery) {
         if (!sym) return;
         const request = ++token;
         loading = true;
@@ -4267,17 +4342,21 @@
         st(isReplay() ? 'Loading MT4 minute history…' : 'Loading live chart…');
         try {
           if (isReplay()) await loadReplay(request);
-          else await loadLive(request);
+          else await loadLive(request, recovery);
         } catch (e) {
           if (request !== token) return;
           setStatus('offline');
           st(e.message + (isReplay() ? ' · Use Live or choose another replay time.' : ' · Retrying…'));
           if (!isReplay())
             setTimeout(() => {
-              if (request === token) load();
+              if (request === token) load(recovery);
             }, 3000);
         }
       }
+
+      window.addEventListener('online', () => {
+        if (sym && !isReplay()) load({});
+      });
 
       function seekReplay(timestamp) {
         if (!sym || !Number.isFinite(timestamp)) return;

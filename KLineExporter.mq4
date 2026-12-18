@@ -5,7 +5,7 @@
 //| Per symbol it writes:                                            |
 //|   hist_<SYM>_<TF>.csv  candles: time,open,high,low,close,volume  |
 //|   ticks_<SYM>.csv      one line per quote change: time,bid,ask   |
-//|   ready_<SYM>.txt      written last: offset_seconds,digits,time  |
+//|   ready_<SYM>.txt      published after each history snapshot  |
 //| Times are broker SERVER time; the offset to UTC is in ready_*.   |
 //+------------------------------------------------------------------+
 #property strict
@@ -31,7 +31,8 @@ double   lastAsk[];
 datetime lastT[];
 int      nextTry[];
 int      attempts[];
-long     tickCount = 0;
+bool     repair[];
+string   tickSession;
 
 datetime lastTC = 0;
 int      cachedOff = 0;
@@ -60,6 +61,8 @@ int OnInit()
    ArrayResize(full, nsym);
    ArrayResize(ready, nsym);
    ArrayResize(fh, nsym);
+   ArrayResize(repair, nsym);
+   tickSession = IntegerToString((long)TimeLocal()) + "-" + IntegerToString((long)GetTickCount());
    ArrayResize(lastBid, nsym);
    ArrayResize(lastAsk, nsym);
    ArrayResize(lastT, nsym);
@@ -71,6 +74,7 @@ int OnInit()
       StringTrimRight(base[i]);
       full[i]    = base[i] + SymbolSuffix;
       ready[i]   = false;
+      repair[i]  = false;
       fh[i]      = INVALID_HANDLE;
       lastBid[i] = 0;
       lastAsk[i] = 0;
@@ -90,106 +94,149 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    for(int i = 0; i < nsym; i++)
+     {
+      FileDelete(P("ready_" + base[i] + ".txt"));
       if(fh[i] != INVALID_HANDLE) FileClose(fh[i]);
+     }
   }
 
 void OnTick() {}   // all work is done in OnTimer so every symbol is covered
 
 //+------------------------------------------------------------------+
-string CandleLine(string s, int tf, int i, int d)
+string CandleLine(const MqlRates &bar, int digits)
   {
-   return IntegerToString((long)iTime(s, tf, i)) + "," +
-          DoubleToString(iOpen(s, tf, i), d) + "," +
-          DoubleToString(iHigh(s, tf, i), d) + "," +
-          DoubleToString(iLow(s, tf, i), d) + "," +
-          DoubleToString(iClose(s, tf, i), d) + "," +
-          IntegerToString((long)iVolume(s, tf, i)) + "\n";
+   return IntegerToString((long)bar.time) + "," +
+          DoubleToString(bar.open, digits) + "," +
+          DoubleToString(bar.high, digits) + "," +
+          DoubleToString(bar.low, digits) + "," +
+          DoubleToString(bar.close, digits) + "," +
+          IntegerToString(bar.tick_volume) + "\n";
   }
 
 bool DumpHistory(int si)
   {
    string s = full[si];
-   int d = (int)MarketInfo(s, MODE_DIGITS);
+   int digits = (int)MarketInfo(s, MODE_DIGITS);
+   datetime quoteTime = (datetime)MarketInfo(s, MODE_TIME);
+   double bid = MarketInfo(s, MODE_BID);
+   double ask = MarketInfo(s, MODE_ASK);
+   if(quoteTime == 0 || bid == 0 || ask == 0) return false;
 
-   // MT4 loads history lazily: ask for the deepest bar we want, then wait for it to arrive
-   bool enough = true;
+   string marker = P("ready_" + base[si] + ".txt");
+   MqlRates rates[];
+   ArraySetAsSeries(rates, false);
+   int requested = (int)MathMin(HistoryBars, TerminalInfoInteger(TERMINAL_MAXBARS));
    for(int t = 0; t < ntf; t++)
      {
-      ResetLastError();
-      iTime(s, tfs[t], HistoryBars - 1);
-      int have = iBars(s, tfs[t]);
-      if(have < 2)
+      // CopyRates requests data from the broker if the local series is still loading.
+      ENUM_TIMEFRAMES period = (ENUM_TIMEFRAMES)tfs[t];
+      int bars = CopyRates(s, period, 0, requested, rates);
+      if(bars < 2 && attempts[si] >= 10)
+        {
+         int available = (int)MathMin(requested, iBars(s, tfs[t]));
+         if(available >= 2) bars = CopyRates(s, period, 0, available, rates);
+        }
+      int seconds = tfs[t] * 60;
+      datetime currentBar = quoteTime - quoteTime % seconds;
+      if(bars < 2 || rates[bars - 1].time < currentBar || (bars < requested && attempts[si] < 10))
         {
          if(attempts[si] % 5 == 0)
-            Print("Waiting for history: ", s, " ", tfn[t], " bars=", have, " err=", GetLastError());
-         attempts[si]++;
+            Print("Waiting for history: ", s, " ", tfn[t], " bars=", bars, " err=", GetLastError());
          return false;
         }
-      if(have < HistoryBars) enough = false;
-     }
-   if(!enough && attempts[si] < 10)
-     {
-      attempts[si]++;
-      return false;                                 // give MT4 up to ~30 s to download more
+      string name = P("hist_" + base[si] + "_" + tfn[t] + ".csv");
+      int h = FileOpen(name + ".tmp", FILE_WRITE | FILE_TXT | FILE_ANSI);
+      if(h == INVALID_HANDLE) return false;
+      bool written = true;
+      for(int i = 0; i < bars; i++)
+         if(FileWriteString(h, CandleLine(rates[i], digits)) == 0)
+           { written = false; break; }
+      FileClose(h);
+      if(!written) return false;
      }
 
+   // Keep the existing quote recording on a broker reconnect. A new EA session
+   // starts a new log, as before. The marker records the snapshot's log boundary.
+   if(fh[si] == INVALID_HANDLE)
+      fh[si] = FileOpen(P("ticks_" + base[si] + ".csv"),
+                        FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   if(fh[si] == INVALID_HANDLE) return false;
+
+   int r = FileOpen(marker + ".tmp", FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(r == INVALID_HANDLE) return false;
+   uint written = FileWriteString(r,
+      IntegerToString(ServerOffset()) + "," + IntegerToString(digits) + "," +
+      IntegerToString((long)TimeCurrent()) + "," + tickSession + "," +
+      IntegerToString((long)FileTell(fh[si])) + "," +
+      DoubleToString(bid, digits) + "," + DoubleToString(ask, digits) + "," +
+      IntegerToString((long)quoteTime) + "\n");
+   FileClose(r);
+   if(written == 0 || !IsConnected()) return false;
+
+   // An absent marker keeps readers from loading a partly published snapshot.
+   if(FileIsExist(marker) && !FileDelete(marker)) return false;
    for(int t = 0; t < ntf; t++)
      {
-      int bars = MathMin(HistoryBars, iBars(s, tfs[t]));
-      int h = FileOpen(P("hist_" + base[si] + "_" + tfn[t] + ".csv"), FILE_WRITE | FILE_TXT | FILE_ANSI);
-      if(h == INVALID_HANDLE)
-        {
-         Print("Cannot open history file, error ", GetLastError(),
-               ". Is MQL4\\Files\\", Folder, " there (symlink to your HDD folder)?");
-         return false;
-        }
-      for(int i = bars - 1; i >= 0; i--)            // oldest to newest
-         FileWriteString(h, CandleLine(s, tfs[t], i, d));
-      FileClose(h);
+      string name = P("hist_" + base[si] + "_" + tfn[t] + ".csv");
+      if(!FileMove(name + ".tmp", 0, name, FILE_REWRITE)) return false;
      }
+   if(!FileMove(marker + ".tmp", 0, marker, FILE_REWRITE)) return false;
 
-   // open (and truncate) the tick log, then announce readiness
-   fh[si] = FileOpen(P("ticks_" + base[si] + ".csv"),
-                     FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ | FILE_SHARE_WRITE);
-   if(fh[si] == INVALID_HANDLE)
-     {
-      Print("Cannot open tick file, error ", GetLastError());
-      return false;
-     }
-   lastBid[si] = MarketInfo(s, MODE_BID);
-   lastAsk[si] = MarketInfo(s, MODE_ASK);
-   lastT[si]   = (datetime)MarketInfo(s, MODE_TIME);
-
-   int r = FileOpen(P("ready_" + base[si] + ".txt"), FILE_WRITE | FILE_TXT | FILE_ANSI);
-   if(r == INVALID_HANDLE) return false;
-   FileWriteString(r, IntegerToString(ServerOffset()) + "," + IntegerToString(d) + "," +
-                      IntegerToString((long)TimeCurrent()) + "\n");
-   FileClose(r);
+   lastBid[si] = bid;
+   lastAsk[si] = ask;
+   lastT[si] = quoteTime;
    return true;
   }
 
 //+------------------------------------------------------------------+
 void OnTimer()
   {
-   // 1) dump history for at most one not-yet-ready symbol per timer call
+   if(!IsConnected())
+     {
+      for(int i = 0; i < nsym; i++)
+         if(ready[i] && !repair[i])
+           {
+            repair[i] = true;
+            attempts[i] = 0;
+            FileDelete(P("ready_" + base[i] + ".txt"));
+           }
+      return;
+     }
+
+   // A quote gap can also happen without catching a disconnected timer pass.
+   // Rebuild at most one symbol per pass, after that symbol has a fresh quote.
    for(int i = 0; i < nsym; i++)
      {
-      if(ready[i] || GetTickCount() < nextTry[i]) continue;
+      datetime t = (datetime)MarketInfo(full[i], MODE_TIME);
+      if(ready[i] && !repair[i] && t / 60 - lastT[i] / 60 > 1)
+        {
+         repair[i] = true;
+         attempts[i] = 0;
+         FileDelete(P("ready_" + base[i] + ".txt"));
+        }
+     }
+   for(int i = 0; i < nsym; i++)
+     {
+      if((ready[i] && !repair[i]) || GetTickCount() < nextTry[i]) continue;
+      if(repair[i] && (datetime)MarketInfo(full[i], MODE_TIME) == lastT[i]) continue;
       if(DumpHistory(i))
         {
          ready[i] = true;
-         Print("Ready: ", base[i], " (M1 bars ", iBars(full[i], PERIOD_M1),
-               ", H1 bars ", iBars(full[i], PERIOD_H1), ", D1 bars ", iBars(full[i], PERIOD_D1), ")");
+         repair[i] = false;
+         attempts[i] = 0;
+         Print("History ready: ", base[i]);
         }
       else
-         nextTry[i] = GetTickCount() + 3000;        // retry in 3 s
+        {
+         attempts[i]++;
+         nextTry[i] = GetTickCount() + 3000;
+        }
       break;
      }
 
-   // 2) log every quote change
    for(int i = 0; i < nsym; i++)
      {
-      if(!ready[i]) continue;
+      if(!ready[i] || repair[i]) continue;
       string s = full[i];
       double bid = MarketInfo(s, MODE_BID);
       double ask = MarketInfo(s, MODE_ASK);
