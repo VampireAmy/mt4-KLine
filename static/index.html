@@ -992,28 +992,105 @@
         user-select: none;
       }
       /* ---------- journal dock + connection dot ---------- */
-      #dsplit { display: none; flex: none; width: 7px; cursor: col-resize; background: var(--bd); touch-action: none; }
-      #dsplit:hover { background: #2962ff; }
-      #dock { display: none; flex: none; width: var(--dw, 440px); flex-direction: column; min-width: 0; background: var(--bg); border-left: 1px solid var(--bd); }
-      body.docked #dsplit { display: block; }
-      body.docked #dock { display: flex; }
-      #dhead { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--bd); font-size: 12px; }
-      #dhead .grow { flex: 1; }
-      #dhead button { padding: 2px 8px; min-height: 0; font-size: 12px; }
-      #dhead .hm { display: none; }
-      #dframe { flex: 1; border: 0; width: 100%; min-height: 0; background: #0b0f14; }
-      body.dragging #dframe { pointer-events: none; }
-      body.dragging { user-select: none; }
-      #jtog.on { outline: 2px solid #2962ff; }
-      #jdot { flex: none; font-size: 11px; line-height: 1; color: #888; cursor: default; }
-      #jdot.on { color: #089981; }
+      #dsplit {
+        display: none;
+        flex: none;
+        width: 7px;
+        cursor: col-resize;
+        background: var(--bd);
+        touch-action: none;
+      }
+      #dsplit:hover {
+        background: #2962ff;
+      }
+      #dock {
+        display: none;
+        flex: none;
+        width: var(--dw, 440px);
+        flex-direction: column;
+        min-width: 0;
+        background: var(--bg);
+        border-left: 1px solid var(--bd);
+      }
+      body.docked #dsplit {
+        display: block;
+      }
+      body.docked #dock {
+        display: flex;
+      }
+      #dhead {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border-bottom: 1px solid var(--bd);
+        font-size: 12px;
+      }
+      #dhead .grow {
+        flex: 1;
+      }
+      #dhead button {
+        padding: 2px 8px;
+        min-height: 0;
+        font-size: 12px;
+      }
+      #dhead .hm {
+        display: none;
+      }
+      #dframe {
+        flex: 1;
+        border: 0;
+        width: 100%;
+        min-height: 0;
+        background: #0b0f14;
+      }
+      body.dragging #dframe {
+        pointer-events: none;
+      }
+      body.dragging {
+        user-select: none;
+      }
+      #jtog.on {
+        outline: 2px solid #2962ff;
+      }
+      #jdot {
+        flex: none;
+        font-size: 11px;
+        line-height: 1;
+        color: #888;
+        cursor: default;
+      }
+      #jdot.on {
+        color: #089981;
+      }
       @media (max-width: 900px), (pointer: coarse) {
-        body.docked #dsplit { display: none; }
-        body.docked #dock { position: fixed; left: 0; right: 0; bottom: 0; top: var(--bh, 52px); width: auto; z-index: 60; border-left: 0; }
-        #dpop { display: none; }
-        #dhead .hd { display: none; }
-        #dhead .hm { display: inline; }
-        #dhead button { min-height: 34px; padding: 2px 12px; font-size: 14px; }
+        body.docked #dsplit {
+          display: none;
+        }
+        body.docked #dock {
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          top: var(--bh, 52px);
+          width: auto;
+          z-index: 60;
+          border-left: 0;
+        }
+        #dpop {
+          display: none;
+        }
+        #dhead .hd {
+          display: none;
+        }
+        #dhead .hm {
+          display: inline;
+        }
+        #dhead button {
+          min-height: 34px;
+          padding: 2px 12px;
+          font-size: 14px;
+        }
       }
       .eh-colours {
         position: absolute;
@@ -1039,6 +1116,22 @@
       #lside input,
       #dt {
         cursor: text;
+      }
+      .replay-date {
+        position: relative;
+      }
+      #dt-display {
+        position: absolute;
+        left: 9px;
+        top: 50%;
+        transform: translateY(-50%);
+        pointer-events: none;
+      }
+      .replay-date:not(:focus-within) #dt {
+        color: transparent;
+      }
+      .replay-date:focus-within #dt-display {
+        visibility: hidden;
       }
       #bkm {
         right: auto;
@@ -1132,7 +1225,16 @@
           <circle cx="12" cy="13" r="3.5" />
         </svg>
       </button>
-      <span id="jdot" title="Journal not open">&#9679;</span><button id="jtog" type="button" title="Show or hide the journal beside the chart. Shift+click opens it in its own window">Journal</button><button id="jdock" type="button" style="display: none" title="Bring the journal back beside the chart">&#8690; dock</button>
+      <span id="jdot" title="Journal not open">&#9679;</span
+      ><button
+        id="jtog"
+        type="button"
+        title="Show or hide the journal beside the chart. Shift+click opens it in its own window"
+      >
+        Journal</button
+      ><button id="jdock" type="button" style="display: none" title="Bring the journal back beside the chart">
+        &#8690; dock
+      </button>
       <button id="rrj" type="button" title="Send entry, stop and target to the journal" hidden>
         R:R → Journal
       </button>
@@ -1148,13 +1250,20 @@
       <button id="th" title="Light / dark" aria-label="Light or dark theme"></button>
     </div>
     <div id="replay-controls" role="group" aria-label="Replay controls" hidden>
-      <div id="rc-head"><b>Replay</b><span class="grow"></span><button id="rc-x" type="button" title="Hide the panel" aria-label="Hide replay controls">&times;</button></div>
-      <input
-        id="dt"
-        type="datetime-local"
-        aria-label="Replay date and time (broker time)"
-        title="Broker time"
-      />
+      <div id="rc-head">
+        <b>Replay</b><span class="grow"></span
+        ><button id="rc-x" type="button" title="Hide the panel" aria-label="Hide replay controls">
+          &times;
+        </button>
+      </div>
+      <div class="replay-date">
+        <input
+          id="dt"
+          type="datetime-local"
+          aria-label="Replay date and time (broker time)"
+          title="Broker time"
+        /><span id="dt-display" aria-hidden="true">Select date and time</span>
+      </div>
       <button id="jmp">Go to</button>
       <button id="pk" title="Start replay from a candle (K)">Pick candle</button>
       <button id="b1" disabled>+1 bar</button>
@@ -1203,9 +1312,9 @@
             <span><span class="dim">Close</span> <span id="bar-close">–</span></span>
             <span><span class="dim">Timeframe</span> <span id="bar-timeframe">–</span></span>
           </div>
-          <div id="q" role="group" aria-label="Live quote">
-            <span><span class="dim">Bid</span> <b id="bid">–</b></span>
-            <span><span class="dim">Ask</span> <b id="ask">–</b></span>
+          <div id="q" role="group" aria-label="Quote">
+            <span><span id="bid-label">Bid</span> <b id="bid">–</b></span>
+            <span><span id="ask-label">Ask</span> <b id="ask">–</b></span>
             <span><span class="dim">Spr</span> <span id="spr">–</span></span>
             <span id="connection" role="img" aria-label="Connecting"></span>
           </div>
@@ -1315,7 +1424,14 @@
       </div>
       <div id="dsplit" title="Drag to resize"></div>
       <div id="dock">
-        <div id="dhead"><b>Journal</b><span class="grow"></span><button id="dpop" type="button" title="Open the journal in its own window (second screen)">pop out &#8599;</button><button id="dhide" type="button"><span class="hd">hide</span><span class="hm">&#9666; Chart</span></button></div>
+        <div id="dhead">
+          <b>Journal</b><span class="grow"></span
+          ><button id="dpop" type="button" title="Open the journal in its own window (second screen)">
+            pop out &#8599;</button
+          ><button id="dhide" type="button">
+            <span class="hd">hide</span><span class="hm">&#9666; Chart</span>
+          </button>
+        </div>
         <iframe id="dframe" title="Trading journal"></iframe>
       </div>
     </div>
@@ -1446,9 +1562,24 @@
         PKIND = 'fx';
       const st = (message) => ($('st').textContent = message);
       const toff = () => Math.round((Number(LS.get('timing-offset', '0')) || 0) * 3600);
-      const fmtD = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+      const monthName = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
+      function formatDay(date) {
+        return `${date.getUTCDate()} ${monthName.format(date)} '${String(date.getUTCFullYear()).slice(-2)}`;
+      }
+      function fmtD(ms, seconds = false) {
+        const date = new Date(ms);
+        return `${formatDay(date)} ${date.toISOString().slice(11, seconds ? 19 : 16)}`;
+      }
+      function updateDateDisplay() {
+        const time = Date.parse($('dt').value + 'Z');
+        $('dt-display').textContent = Number.isFinite(time) ? fmtD(time) : 'Select date and time';
+      }
       const isReplay = () => replayAt !== null;
       const MINUTE = 60000;
+      const QUOTE_COLOURS = { bid: '#089981', ask: '#dc7518' };
+      $('bid-label').style.color = QUOTE_COLOURS.bid;
+      $('ask-label').style.color = QUOTE_COLOURS.ask;
+      let liveQuote = null;
       // ---------- chart ----------
       klinecharts.registerIndicator({
         name: 'EH',
@@ -1919,6 +2050,19 @@
           const xx = X(hoveredCandle / 1000);
           f.fillStyle = 'rgba(41,98,255,.22)';
           f.fillRect(xx - bw / 2, z.top, bw, z.height);
+        }
+        if (!isReplay() && liveQuote && $('connection').classList.contains('live')) {
+          for (const side of ['bid', 'ask']) {
+            const y = Y(liveQuote[side]);
+            if (y < z.top || y > z.top + z.height) continue;
+            f.strokeStyle = QUOTE_COLOURS[side];
+            f.lineWidth = 1;
+            f.setLineDash(side === 'bid' ? [7, 4] : [2, 3]);
+            f.beginPath();
+            f.moveTo(z.left, y);
+            f.lineTo(z.left + z.width, y);
+            f.stroke();
+          }
         }
         f.restore();
       }
@@ -3879,6 +4023,7 @@
       });
 
       function setStatus(status) {
+        dirty = 1;
         const connection = $('connection');
         connection.className = status;
         connection.title = status;
@@ -3886,6 +4031,8 @@
       }
 
       function showQuote(bid, ask) {
+        liveQuote = !isReplay() && Number.isFinite(bid) && Number.isFinite(ask) ? { bid, ask } : null;
+        dirty = 1;
         if (!Number.isFinite(bid) || !Number.isFinite(ask)) {
           for (const id of ['bid', 'ask', 'spr']) $(id).textContent = '–';
           $('bid').className = '';
@@ -4067,12 +4214,26 @@
         updateReplayControls();
       }
 
-      function updateReplayPosition(note = '') {
+      function setReplayDate(timestamp) {
+        $('dt').value = new Date(timestamp).toISOString().slice(0, 16);
+        updateDateDisplay();
+      }
+
+      function updateReplayPosition(note = '', tickTime = null) {
         replayAt = replay.minutes[replay.cursor].timestamp;
-        $('dt').value = new Date(replayAt).toISOString().slice(0, 16);
+        const stamp = tickTime ?? replayAt;
+        setReplayDate(stamp);
         LS.set('replay', String(replayAt));
         updateReplayControls();
-        st(sym + ' · ' + timeframeLabel(tf) + ' · Replay · ' + fmtD(replayAt) + ' broker time' + note);
+        st(
+          sym +
+            ' · ' +
+            timeframeLabel(tf) +
+            ' · Replay · ' +
+            fmtD(stamp, tickTime !== null) +
+            ' broker time' +
+            note,
+        );
       }
 
       function setInstrument() {
@@ -4087,6 +4248,7 @@
         if (!sym) return;
         const request = ++token;
         loading = true;
+        showQuote();
         closeFeeds();
         stop();
         hoveredBarIndex = null;
@@ -4142,13 +4304,17 @@
         load();
       }
 
-      function advance(count) {
+      function advance(count, duringTick = false) {
         if (!replay || loading) return;
         const { minutes, candles } = replay;
         const end = Math.min(replay.cursor + count, minutes.length - 1);
         if (end === replay.cursor) {
           stop();
           return;
+        }
+        if (!duringTick) {
+          replay.tickTape = null;
+          showQuote();
         }
         const firstChanged = Math.max(0, candles.length - 1);
         for (let i = replay.cursor + 1; i <= end; i++) {
@@ -4157,8 +4323,78 @@
         }
         replay.cursor = end;
         for (const bar of candles.slice(firstChanged)) chart.updateData({ ...bar });
-        if (end === minutes.length - 1) stop();
-        updateReplayPosition(end === minutes.length - 1 ? ' · End of available data' : '');
+        if (!duringTick) {
+          if (end === minutes.length - 1) stop();
+          updateReplayPosition(end === minutes.length - 1 ? ' · End of available data' : '');
+        }
+      }
+
+      async function advanceRecordedTick(run) {
+        if (!replay || loading || !run.active) return;
+        const session = replay;
+        const tape = (session.tickTape ??= {
+          rows: [],
+          index: 0,
+          next: null,
+          generation: null,
+          minute: null,
+        });
+        try {
+          if (tape.index === tape.rows.length) {
+            if (tape.generation !== null && tape.next === null) {
+              stop();
+              st('End of recorded ticks. Choose a minute or candle speed to continue with candle history.');
+              return;
+            }
+            const query = new URLSearchParams({ symbol: sym });
+            if (tape.generation === null)
+              query.set('from_time', session.minutes[session.cursor].timestamp + MINUTE);
+            else {
+              query.set('offset', tape.next);
+              query.set('generation', tape.generation);
+            }
+            const page = await getJSON('/api/ticks?' + query);
+            if (!run.active || replay !== session || tape !== session.tickTape) return;
+            tape.rows = page.ticks;
+            tape.next = page.next_offset;
+            tape.generation = page.generation;
+            tape.index = 0;
+          }
+          const tick = tape.rows[tape.index];
+          const endTime = session.minutes.at(-1).timestamp + MINUTE;
+          if (!tick || tick[0] >= endTime) {
+            stop();
+            st(
+              'No more recorded ticks in this replay range. Choose a minute or candle speed to use candle history.',
+            );
+            return;
+          }
+          tape.index++;
+          const [timestamp, bid, ask] = tick;
+          const minute = candleStart(timestamp, 'M1');
+          if (tape.minute?.timestamp !== minute) {
+            const preceding = indexAfter(session.minutes, minute - 1) - 1;
+            if (preceding > session.cursor) advance(preceding - session.cursor, true);
+            tape.minute = { timestamp: minute, open: bid, high: bid, low: bid, close: bid, volume: 1 };
+          } else {
+            tape.minute.high = Math.max(tape.minute.high, bid);
+            tape.minute.low = Math.min(tape.minute.low, bid);
+            tape.minute.close = bid;
+            tape.minute.volume++;
+          }
+          const last = session.candles.at(-1);
+          const current = last?.timestamp === candleStart(minute, tf) ? [{ ...last }] : [];
+          addToCandles(current, tape.minute, tf);
+          chart.updateData(current[0]);
+          onM1(tape.minute);
+          showQuote(bid, ask);
+          updateReplayPosition(' · Recorded ticks', timestamp);
+        } catch (error) {
+          if (!run.active || replay !== session) return;
+          session.tickTape = null;
+          stop();
+          st('Could not read recorded ticks. Restart playback to retry.');
+        }
       }
 
       function nextBar() {
@@ -4172,7 +4408,10 @@
         advance(end - cursor);
       }
 
+      let tickRun = null;
       function stop() {
+        if (tickRun) tickRun.active = false;
+        tickRun = null;
         clearInterval(timer);
         timer = null;
         $('pl').textContent = 'Play';
@@ -4186,6 +4425,16 @@
         }
         if ($('pl').disabled) return;
         $('pl').textContent = 'Pause';
+        if ($('sp').value === 't1') {
+          const run = (tickRun = { active: true, pending: false });
+          timer = setInterval(async () => {
+            if (run.pending) return;
+            run.pending = true;
+            await advanceRecordedTick(run);
+            run.pending = false;
+          }, 1000);
+          return;
+        }
         let elapsedSteps = 0;
         timer = setInterval(() => {
           const speed = $('sp').value;
@@ -4373,6 +4622,7 @@
       $('dt').onkeydown = (event) => {
         if (event.key === 'Enter') $('jmp').click();
       };
+      $('dt').oninput = updateDateDisplay;
       $('b1').onclick = nextBar;
       $('bm').onclick = () => advance(1);
       $('pl').onclick = play;
@@ -4385,6 +4635,7 @@
           ['15', '15m/s'],
           ['60', '1h/s'],
           ['240', '4h/s'],
+          ['t1', '1 tick/s'],
         ];
         if (TFMIN[tf] > 1) {
           options.unshift(
@@ -4402,7 +4653,13 @@
           : '5';
         speed.value = options.some(([value]) => value === saved) ? saved : fallback;
       }
-      $('sp').onchange = () => LS.set('replay-speed', $('sp').value);
+      $('sp').onchange = () => {
+        LS.set('replay-speed', $('sp').value);
+        if (timer) {
+          stop();
+          play();
+        }
+      };
 
       const IND = [
         ['tim', 'LIT - Timings'],
@@ -4562,7 +4819,17 @@
             jSeen = Date.now();
             jDot();
             jWait?.();
-          } else if (data?.t === 'shot-ok' || data?.t === 'rr-ok') journalRequests.get(data.requestId)?.(true);
+          } else if (data?.t === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
+            const timestamp = Date.parse(data.date + 'T00:00:00Z');
+            if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== data.date)
+              return;
+            stop();
+            if (picking) setPick(false);
+            setReplayControls(true);
+            setReplayDate(timestamp);
+            st('Journal date · ' + formatDay(new Date(timestamp)) + ' · Press Go to start replay.');
+          } else if (data?.t === 'shot-ok' || data?.t === 'rr-ok')
+            journalRequests.get(data.requestId)?.(true);
         };
         journalLink.postMessage({ t: 'ping' });
         setInterval(() => {
@@ -4611,7 +4878,10 @@
         window.open(
           '',
           'lit-journal',
-          'popup=yes,width=' + Math.min(620, screen.availWidth) + ',height=' + Math.round(screen.availHeight * 0.92),
+          'popup=yes,width=' +
+            Math.min(620, screen.availWidth) +
+            ',height=' +
+            Math.round(screen.availHeight * 0.92),
         );
       function jdGoWindow(w) {
         try {
@@ -4743,7 +5013,8 @@
             p = JSON.parse(LS.get('replay-panel', 'null'));
           } catch (e) {}
           if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) place(p.x, p.y);
-          else place(innerWidth - (panel.offsetWidth || 340) - 90, $('bar').getBoundingClientRect().bottom + 10);
+          else
+            place(innerWidth - (panel.offsetWidth || 340) - 90, $('bar').getBoundingClientRect().bottom + 10);
         };
         head.addEventListener('pointerdown', (e) => {
           if (e.target.closest('button')) return;
@@ -4810,12 +5081,14 @@
       $('shot').onclick = async () => {
         const newest = chart.getDataList().at(-1);
         if (!newest) return st('Nothing to capture yet.');
-        const stamp = isReplay() ? replayAt : newest.timestamp;
+        const stamp = isReplay()
+          ? (replay?.tickTape?.rows[replay.tickTape.index - 1]?.[0] ?? replayAt)
+          : newest.timestamp;
         const journalTimeframe = { MN1: 'MN', W1: 'W', D1: 'D' }[tf] || tf;
         const name =
           sym.replace(/[^\w.-]/g, '_') +
           '_' +
-          fmtD(stamp).replace(/[ :]/g, '-') +
+          new Date(stamp).toISOString().slice(0, 16).replace(/[T:]/g, '-') +
           '_' +
           timeframeLabel(tf) +
           '.png';

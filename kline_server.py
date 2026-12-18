@@ -7,6 +7,7 @@ timeframe from history + live ticks, and serves them to a KLineChart page:
   GET  /api/symbols                              symbols, digits, last quote
   GET  /api/candles?symbol=EURUSD&tf=M15         candles (KLineChart format)
        &limit=2000&before=<timestamp_ms>         optional: page back in time
+  GET  /api/ticks?symbol=EURUSD&from_time=<timestamp_ms>  recorded quotes for replay
   WS   /ws?symbol=EURUSD&tf=M15                  live updates; send
        {"symbol": "GBPUSD", "tf": "H1"} to switch without reconnecting
   GET  /                                         serves ./static/index.html if present
@@ -23,6 +24,7 @@ import json
 import os
 from bisect import bisect_left
 from contextlib import asynccontextmanager
+from math import isfinite
 from pathlib import Path
 
 import uvicorn
@@ -46,6 +48,7 @@ class Symbol:
         self.bars = {tf: [] for tf in PERIODS}   # [ts_ms, o, h, l, c, v]
         self.ready_mtime = None
         self.tick_pos = 0
+        self.ticks = []                     # [broker timestamp ms, bid, ask]
         self.bid = self.ask = self.tick_time = None
         self.dirty = False
         self.reset = False
@@ -62,6 +65,14 @@ clients = []
 
 def bar_json(b):
     return {"timestamp": b[0], "open": b[1], "high": b[2], "low": b[3], "close": b[4], "volume": b[5]}
+
+
+def quote_json(sym, timeframe):
+    bars = sym.bars[timeframe]
+    if not bars or sym.tick_time is None:
+        return None
+    return {"type": "tick", "bid": sym.bid, "ask": sym.ask,
+            "time": sym.tick_time, "bar": bar_json(bars[-1])}
 
 
 # ---------------------------------------------------------------- file reading
@@ -106,6 +117,8 @@ def check_ready():
         for tf in PERIODS:
             sym.bars[tf] = read_candles(os.path.join(DATA_DIR, f"hist_{name}_{tf}.csv"))
         sym.tick_pos = 0                    # replay the whole tick log on top of the history
+        sym.ticks = []
+        sym.bid = sym.ask = sym.tick_time = None
         sym.ready_mtime = mtime
         sym.reset = True
         print(f"loaded {name}: " + ", ".join(f"{tf}={len(b)}" for tf, b in sym.bars.items()))
@@ -158,6 +171,13 @@ def read_ticks(sym):
             t, bid, ask = int(p[0]), float(p[1]), float(p[2])
         except ValueError:
             continue
+        if not (isfinite(bid) and isfinite(ask)):
+            continue
+        timestamp = t * 1000
+        # Preserve the order of quotes sharing a second. Ignore older timestamps
+        # for replay, consistent with how candles ignore out-of-order periods.
+        if not sym.ticks or timestamp >= sym.ticks[-1][0]:
+            sym.ticks.append((timestamp, bid, ask))
         apply_tick(sym, t, bid, ask)
 
 
@@ -173,10 +193,8 @@ async def broadcast():
                 if sym.reset:
                     await c.ws.send_json({"type": "reset"})
                 else:
-                    bars = sym.bars[c.tf]
-                    if bars:
-                        await c.ws.send_json({"type": "tick", "bid": sym.bid, "ask": sym.ask,
-                                              "time": sym.tick_time, "bar": bar_json(bars[-1])})
+                    if quote := quote_json(sym, c.tf):
+                        await c.ws.send_json(quote)
             except Exception:
                 if c in clients:
                     clients.remove(c)
@@ -231,15 +249,35 @@ def api_candles(symbol: str, tf: str, limit: int = Query(2000, ge=1, le=20000), 
     return [bar_json(b) for b in bars[max(0, end - limit):end]]
 
 
+@app.get("/api/ticks")
+async def api_ticks(symbol: str, from_time: int = 0, offset: int | None = Query(None, ge=0),
+                    generation: str | None = None, limit: int = Query(1000, ge=1, le=10000)):
+    sym = symbols.get(symbol)
+    if sym is None:
+        raise HTTPException(404, "unknown symbol")
+    current_generation = str(sym.ready_mtime)
+    if offset is not None and generation != current_generation:
+        raise HTTPException(409, "tick log changed")
+    ticks = sym.ticks
+    start = offset if offset is not None else bisect_left(ticks, from_time, key=lambda tick: tick[0])
+    page = ticks[start:start + limit]
+    end = start + len(page)
+    return {"ticks": page, "generation": current_generation,
+            "next_offset": end if end < len(ticks) else None}
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket, symbol: str, tf: str):
     await ws.accept()
-    if symbol not in symbols or tf not in PERIODS:
+    sym = symbols.get(symbol)
+    if sym is None or tf not in PERIODS:
         await ws.close(code=1008)
         return
     c = Client(ws, symbol, tf)
-    clients.append(c)
     try:
+        if quote := quote_json(sym, tf):
+            await ws.send_json(quote)
+        clients.append(c)
         while True:
             msg = json.loads(await ws.receive_text())   # optional: switch symbol/timeframe
             if msg.get("symbol") in symbols:

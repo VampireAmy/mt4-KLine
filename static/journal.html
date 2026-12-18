@@ -1638,15 +1638,21 @@ window.addEventListener('unhandledrejection',function(e){show('Error: '+(e.reaso
   });
 
   function formatDatePretty(iso){
-    if(!iso) return "Select date";
+    if(typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "Select date";
     const parts = iso.split("-").map(Number);
     if(parts.length !== 3 || parts.some(isNaN)) return "Select date";
     const [y, m, d] = parts;
     const dt = new Date(y, m - 1, d);
-    const weekday = dt.toLocaleDateString("en-US", { weekday: "short" });
     const month = dt.toLocaleDateString("en-US", { month: "short" });
     const yy = String(y).slice(-2);
-    return `${weekday} ${d} ${month} '${yy}`;
+    return `${d} ${month} '${yy}`;
+  }
+
+  function formatSavedTime(value){
+    const date = new Date(value);
+    if(!Number.isFinite(date.getTime())) return "—";
+    const clock = date.toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit", hour12:false });
+    return formatDatePretty(localDate(date)) + " " + clock;
   }
 
   // ---------------- state ----------------
@@ -2018,6 +2024,7 @@ window.addEventListener('unhandledrejection',function(e){show('Error: '+(e.reaso
     $("#dateDisplay").textContent = formatDatePretty(dateStr);
     showToast(`Random day: ${formatDatePretty(dateStr)}`);
     if(link) link.postMessage({ t:"day", date: dateStr });                  // -> backtester's date field
+    saveDraftInBackground();
   });
   $("#f-time").addEventListener("input", e => state.time = e.target.value);
   $("#situationReport").addEventListener("input", e => state.situationReport = e.target.value);
@@ -2839,7 +2846,7 @@ function renderPriceImages(){
       const rrPill = (meta.avgRR !== null && meta.avgRR !== undefined) ? `<span class="rr-pill">R:R ${meta.avgRR}</span>` : "";
       div.innerHTML = `
         <div class="row1"><span>${escapeHtml(meta.pair)}</span><span style="display:flex;gap:5px;">${biasPill}${outcomePill}${rrPill}</span></div>
-        <div class="row2">${formatDatePretty(meta.date)} · saved ${new Date(meta.savedAt).toLocaleString()}</div>
+        <div class="row2">${formatDatePretty(meta.date)} · saved ${formatSavedTime(meta.savedAt)}</div>
         <div class="row3">
           <button class="btn ghost view-btn">View</button>
           <button class="btn ghost load-btn">Load</button>
@@ -2850,7 +2857,7 @@ function renderPriceImages(){
           const res = await window.storage.get(meta.id, false);
           if(!res || !res.value){ showToast("Could not load this entry"); return; }
           const entry = JSON.parse(res.value);
-          const subtitle = `Saved ${new Date(meta.savedAt).toLocaleString()}`;
+          const subtitle = `Saved ${formatSavedTime(meta.savedAt)}`;
           openEntryViewModal(entry, subtitle);
         }catch(err){
           console.error(err);
