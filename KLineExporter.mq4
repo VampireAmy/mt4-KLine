@@ -29,7 +29,8 @@ int      fh[];
 double   lastBid[];
 double   lastAsk[];
 datetime lastT[];
-int      nextTry[];
+uint     lastTryMs[];
+const uint RetryDelayMs = 3000;
 int      attempts[];
 bool     repair[];
 string   tickSession;
@@ -48,7 +49,7 @@ int ServerOffset()
    if(tc != lastTC)
      {
       lastTC = tc;
-      double off = (double)(tc - TimeGMT());
+      long off = (long)tc - (long)TimeGMT();
       cachedOff = (int)(MathRound(off / 900.0) * 900.0);
      }
    return cachedOff;
@@ -57,7 +58,7 @@ int ServerOffset()
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   nsym = StringSplit(SymbolList, ',', base);
+   nsym = StringSplit(SymbolList, StringGetCharacter(",", 0), base);
    ArrayResize(full, nsym);
    ArrayResize(ready, nsym);
    ArrayResize(fh, nsym);
@@ -66,7 +67,7 @@ int OnInit()
    ArrayResize(lastBid, nsym);
    ArrayResize(lastAsk, nsym);
    ArrayResize(lastT, nsym);
-   ArrayResize(nextTry, nsym);
+   ArrayResize(lastTryMs, nsym);
    ArrayResize(attempts, nsym);
    for(int i = 0; i < nsym; i++)
      {
@@ -79,7 +80,7 @@ int OnInit()
       lastBid[i] = 0;
       lastAsk[i] = 0;
       lastT[i]   = 0;
-      nextTry[i] = 0;
+      lastTryMs[i] = 0;
       attempts[i] = 0;
       FileDelete(P("ready_" + base[i] + ".txt"));   // tells readers "restarting"
       if(!SymbolSelect(full[i], true))
@@ -136,8 +137,9 @@ bool DumpHistory(int si)
          int available = (int)MathMin(requested, iBars(s, tfs[t]));
          if(available >= 2) bars = CopyRates(s, period, 0, available, rates);
         }
-      int seconds = tfs[t] * 60;
-      datetime currentBar = quoteTime - quoteTime % seconds;
+      long seconds = tfs[t] * 60;
+      long quoteSeconds = (long)quoteTime;
+      datetime currentBar = (datetime)(quoteSeconds - quoteSeconds % seconds);
       if(bars < 2 || rates[bars - 1].time < currentBar || (bars < requested && attempts[si] < 10))
         {
          if(attempts[si] % 5 == 0)
@@ -208,7 +210,7 @@ void OnTimer()
    for(int i = 0; i < nsym; i++)
      {
       datetime t = (datetime)MarketInfo(full[i], MODE_TIME);
-      if(ready[i] && !repair[i] && t / 60 - lastT[i] / 60 > 1)
+      if(ready[i] && !repair[i] && (long)t / 60 - (long)lastT[i] / 60 > 1)
         {
          repair[i] = true;
          attempts[i] = 0;
@@ -217,7 +219,10 @@ void OnTimer()
      }
    for(int i = 0; i < nsym; i++)
      {
-      if((ready[i] && !repair[i]) || GetTickCount() < nextTry[i]) continue;
+      if(ready[i] && !repair[i]) continue;
+      // Elapsed unsigned ticks remain valid when the counter wraps.
+      uint elapsed = GetTickCount() - lastTryMs[i];
+      if(attempts[i] > 0 && elapsed < RetryDelayMs) continue;
       if(repair[i] && (datetime)MarketInfo(full[i], MODE_TIME) == lastT[i]) continue;
       if(DumpHistory(i))
         {
@@ -229,7 +234,7 @@ void OnTimer()
       else
         {
          attempts[i]++;
-         nextTry[i] = GetTickCount() + 3000;
+         lastTryMs[i] = GetTickCount();
         }
       break;
      }
