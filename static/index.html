@@ -943,16 +943,77 @@
         height: auto;
       }
       #replay-controls {
+        position: fixed;
+        z-index: 55;
+        left: 16px;
+        top: 60px;
         display: flex;
-        flex: none;
         flex-wrap: wrap;
         gap: 5px;
         align-items: center;
-        padding: 5px;
-        border-bottom: 1px solid var(--bd);
+        max-width: min(420px, calc(100vw - 8px));
+        padding: 0 8px 8px;
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--bd);
+        border-radius: 8px;
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
       }
       #replay-controls[hidden] {
         display: none;
+      }
+      #rc-head {
+        flex: 1 1 100%;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 -8px 3px;
+        padding: 4px 6px 4px 10px;
+        border-bottom: 1px solid var(--bd);
+        font-size: 12px;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+      }
+      #rc-head b {
+        opacity: 0.7;
+      }
+      #rc-head .grow {
+        flex: 1;
+      }
+      #rc-head button {
+        min-height: 0;
+        padding: 0 7px;
+        line-height: 20px;
+      }
+      body.rcdrag,
+      body.rcdrag #rc-head {
+        cursor: grabbing;
+        user-select: none;
+      }
+      /* ---------- journal dock + connection dot ---------- */
+      #dsplit { display: none; flex: none; width: 7px; cursor: col-resize; background: var(--bd); touch-action: none; }
+      #dsplit:hover { background: #2962ff; }
+      #dock { display: none; flex: none; width: var(--dw, 440px); flex-direction: column; min-width: 0; background: var(--bg); border-left: 1px solid var(--bd); }
+      body.docked #dsplit { display: block; }
+      body.docked #dock { display: flex; }
+      #dhead { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--bd); font-size: 12px; }
+      #dhead .grow { flex: 1; }
+      #dhead button { padding: 2px 8px; min-height: 0; font-size: 12px; }
+      #dhead .hm { display: none; }
+      #dframe { flex: 1; border: 0; width: 100%; min-height: 0; background: #0b0f14; }
+      body.dragging #dframe { pointer-events: none; }
+      body.dragging { user-select: none; }
+      #jtog.on { outline: 2px solid #2962ff; }
+      #jdot { flex: none; font-size: 11px; line-height: 1; color: #888; cursor: default; }
+      #jdot.on { color: #089981; }
+      @media (max-width: 900px), (pointer: coarse) {
+        body.docked #dsplit { display: none; }
+        body.docked #dock { position: fixed; left: 0; right: 0; bottom: 0; top: var(--bh, 52px); width: auto; z-index: 60; border-left: 0; }
+        #dpop { display: none; }
+        #dhead .hd { display: none; }
+        #dhead .hm { display: inline; }
+        #dhead button { min-height: 34px; padding: 2px 12px; font-size: 14px; }
       }
       .eh-colours {
         position: absolute;
@@ -1071,7 +1132,7 @@
           <circle cx="12" cy="13" r="3.5" />
         </svg>
       </button>
-      <a class="b" href="journal.html" target="_blank" rel="noopener">Journal</a>
+      <span id="jdot" title="Journal not open">&#9679;</span><button id="jtog" type="button" title="Show or hide the journal beside the chart. Shift+click opens it in its own window">Journal</button><button id="jdock" type="button" style="display: none" title="Bring the journal back beside the chart">&#8690; dock</button>
       <button id="rrj" type="button" title="Send entry, stop and target to the journal" hidden>
         R:R → Journal
       </button>
@@ -1087,6 +1148,7 @@
       <button id="th" title="Light / dark" aria-label="Light or dark theme"></button>
     </div>
     <div id="replay-controls" role="group" aria-label="Replay controls" hidden>
+      <div id="rc-head"><b>Replay</b><span class="grow"></span><button id="rc-x" type="button" title="Hide the panel" aria-label="Hide replay controls">&times;</button></div>
       <input
         id="dt"
         type="datetime-local"
@@ -1250,6 +1312,11 @@
           Ctrl+click or Ctrl+drag duplicate · Delete remove drawing · Ctrl+A select all drawings<br />
           Ctrl+Z undo · Ctrl+Shift+Z redo · L theme · E Entry Helper · ? shortcuts
         </div>
+      </div>
+      <div id="dsplit" title="Drag to resize"></div>
+      <div id="dock">
+        <div id="dhead"><b>Journal</b><span class="grow"></span><button id="dpop" type="button" title="Open the journal in its own window (second screen)">pop out &#8599;</button><button id="dhide" type="button"><span class="hd">hide</span><span class="hm">&#9666; Chart</span></button></div>
+        <iframe id="dframe" title="Trading journal"></iframe>
       </div>
     </div>
     <div id="st" role="status">Connecting to MT4 data…</div>
@@ -3149,13 +3216,11 @@
         }
       }; // copy appears 2 candles to the right, already selected
       const fitBar = () => {
-        const controls = $('replay-controls');
-        const bottom = (controls.hidden ? $('bar') : controls).getBoundingClientRect().bottom;
+        const bottom = $('bar').getBoundingClientRect().bottom;
         document.documentElement.style.setProperty('--bh', bottom + 'px');
       };
       const barObserver = new ResizeObserver(fitBar);
       barObserver.observe($('bar'));
-      barObserver.observe($('replay-controls'));
       fitBar();
       // ---------- measure tool: Shift + drag (or Shift+click, move, click). Disappears on the next click anywhere ----------
       let meas = null,
@@ -4289,7 +4354,8 @@
         load();
       };
       $('live').onclick = () => {
-        if (isReplay()) goLive();
+        if (isReplay() && $('replay-controls').hidden) setReplayControls(true);
+        else if (isReplay()) goLive();
         else {
           const open = $('replay-controls').hidden;
           if (!open) setPick(false);
@@ -4466,11 +4532,251 @@
           journalLink.postMessage({ ...message, requestId });
         });
       }
+      // ---------- journal connection dot: the journal answers a ping with journal-hello ----------
+      let jSeen = 0,
+        jWait = null;
+      const jUp = () => Date.now() - jSeen < 15000;
+      function jDot() {
+        $('jdot').className = jUp() ? 'on' : '';
+        $('jdot').title = jUp() ? 'Journal connected' : 'Journal not open';
+      }
+      const journalOnline = () =>
+        !journalLink
+          ? Promise.resolve(false)
+          : new Promise((resolve) => {
+              let done = false;
+              const finish = (v) => {
+                if (!done) {
+                  done = true;
+                  jWait = null;
+                  resolve(v);
+                }
+              };
+              jWait = () => finish(true);
+              journalLink.postMessage({ t: 'ping' });
+              setTimeout(() => finish(false), 500);
+            });
       if (journalLink) {
         journalLink.onmessage = ({ data }) => {
-          if (data?.t === 'shot-ok' || data?.t === 'rr-ok') journalRequests.get(data.requestId)?.(true);
+          if (data?.t === 'journal-hello') {
+            jSeen = Date.now();
+            jDot();
+            jWait?.();
+          } else if (data?.t === 'shot-ok' || data?.t === 'rr-ok') journalRequests.get(data.requestId)?.(true);
         };
+        journalLink.postMessage({ t: 'ping' });
+        setInterval(() => {
+          journalLink.postMessage({ t: 'ping' });
+          jDot();
+        }, 5000);
       }
+
+      // ---------- journal dock: hidden / beside the chart / its own window ----------
+      // Hiding keeps the journal page alive, so an unfinished entry stays as you left it. Moving it between the dock
+      // and a window reloads it, and it hands the unsaved entry over through its draft. Only one copy is ever live.
+      const JD = { mode: 'hidden', w: 440, win: null, loaded: false };
+      const JOURNAL_URL = 'journal.html';
+      const jdSmall = () => matchMedia('(max-width:900px),(pointer:coarse)').matches;
+      const jdSave = () =>
+        LS.set('journal-dock', JSON.stringify({ mode: JD.mode === 'docked' ? 'docked' : 'hidden', w: JD.w }));
+      function jdApply() {
+        document.body.classList.toggle('docked', JD.mode === 'docked');
+        document.documentElement.style.setProperty('--dw', JD.w + 'px');
+        $('jtog').classList.toggle('on', JD.mode !== 'hidden');
+        $('jtog').textContent = JD.mode === 'window' ? 'Journal \u2197' : 'Journal';
+        $('jdock').style.display = JD.mode === 'window' && !jdSmall() ? '' : 'none';
+        requestAnimationFrame(() => {
+          try {
+            chart.resize();
+          } catch (e) {}
+          dirty = 1;
+        });
+      }
+      function jdShow() {
+        if (JD.mode === 'window') return jdFocus();
+        if (!JD.loaded) {
+          $('dframe').src = JOURNAL_URL;
+          JD.loaded = true;
+        }
+        JD.mode = 'docked';
+        jdApply();
+        jdSave();
+      }
+      function jdHide() {
+        JD.mode = 'hidden'; // the frame stays loaded, just not visible
+        jdApply();
+        jdSave();
+      }
+      const jdOpenWindow = () =>
+        window.open(
+          '',
+          'lit-journal',
+          'popup=yes,width=' + Math.min(620, screen.availWidth) + ',height=' + Math.round(screen.availHeight * 0.92),
+        );
+      function jdGoWindow(w) {
+        try {
+          if (w.location.href === 'about:blank') w.location.href = JOURNAL_URL; // an open journal window is only brought forward
+        } catch (e) {}
+        JD.win = w;
+        try {
+          w.focus();
+        } catch (e) {}
+        jdWatch();
+      }
+      function jdPop() {
+        if (jdSmall()) return st('Pop-out is for computers: on a phone the journal fills the screen.');
+        const w = jdOpenWindow();
+        if (!w) return st('The browser blocked the pop-up. Allow pop-ups for this address, then try again.');
+        if (JD.loaded) {
+          $('dframe').src = 'about:blank'; // release the docked copy first (its unsaved entry goes into the draft)
+          JD.loaded = false;
+        }
+        JD.mode = 'window';
+        jdApply();
+        jdSave();
+        jdGoWindow(w);
+        st('Journal opened in its own window.');
+      }
+      function jdFocus() {
+        let w = JD.win;
+        if (!w || w.closed) w = jdOpenWindow();
+        if (!w) return st('The browser blocked the pop-up. Allow pop-ups for this address.');
+        jdGoWindow(w);
+      }
+      function jdDockBack() {
+        const w = JD.win;
+        JD.win = null;
+        try {
+          if (w && !w.closed) w.close();
+        } catch (e) {}
+        JD.mode = 'hidden';
+        jdApply();
+        setTimeout(jdShow, 450); // give the old window a moment to let go
+      }
+      let jdTimer = 0;
+      function jdWatch() {
+        clearInterval(jdTimer);
+        jdTimer = setInterval(() => {
+          if (JD.mode !== 'window') return clearInterval(jdTimer);
+          if (JD.win ? JD.win.closed : !jUp()) {
+            clearInterval(jdTimer);
+            JD.win = null;
+            JD.mode = 'hidden';
+            jdApply();
+            jdSave();
+            st('Journal window closed.');
+          }
+        }, 1000);
+      }
+      $('jtog').onclick = (e) => {
+        if (e.shiftKey && JD.mode !== 'window') jdPop();
+        else if (JD.mode === 'hidden') jdShow();
+        else if (JD.mode === 'docked') jdHide();
+        else jdFocus();
+      };
+      $('jdock').onclick = jdDockBack;
+      $('dpop').onclick = jdPop;
+      $('dhide').onclick = jdHide;
+      (() => {
+        const split = $('dsplit');
+        let drag = false;
+        const width = (e) => {
+          JD.w = Math.round(Math.max(320, Math.min(innerWidth * 0.7, innerWidth - e.clientX)));
+          document.documentElement.style.setProperty('--dw', JD.w + 'px');
+          try {
+            chart.resize();
+          } catch (x) {}
+          dirty = 1;
+        };
+        split.addEventListener('pointerdown', (e) => {
+          drag = true;
+          document.body.classList.add('dragging');
+          try {
+            split.setPointerCapture(e.pointerId);
+          } catch (x) {}
+          e.preventDefault();
+        });
+        split.addEventListener('pointermove', (e) => drag && width(e));
+        const end = () => {
+          if (!drag) return;
+          drag = false;
+          document.body.classList.remove('dragging');
+          jdSave();
+        };
+        split.addEventListener('pointerup', end);
+        split.addEventListener('pointercancel', end);
+      })();
+      (function jdRestore() {
+        let d = null;
+        try {
+          d = JSON.parse(LS.get('journal-dock', 'null'));
+        } catch (e) {}
+        if (d && d.w >= 320 && d.w <= 1600) JD.w = d.w;
+        if (d && d.mode === 'docked') jdShow();
+        else jdApply();
+        // a journal window still open from before: a browser cannot reopen pop-ups by itself, but we can notice it
+        journalOnline().then((on) => {
+          if (on && !JD.loaded && JD.mode === 'hidden') {
+            JD.mode = 'window';
+            JD.win = null;
+            jdApply();
+            jdWatch();
+          }
+        });
+      })();
+
+      // ---------- replay controls: floating, draggable panel ----------
+      (() => {
+        const panel = $('replay-controls'),
+          head = $('rc-head');
+        let grab = null;
+        const place = (x, y) => {
+          const r = panel.getBoundingClientRect();
+          x = Math.max(4, Math.min(innerWidth - (r.width || 300) - 4, x));
+          y = Math.max(4, Math.min(innerHeight - (r.height || 60) - 4, y));
+          panel.style.left = x + 'px';
+          panel.style.top = y + 'px';
+        };
+        const restore = () => {
+          let p = null;
+          try {
+            p = JSON.parse(LS.get('replay-panel', 'null'));
+          } catch (e) {}
+          if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) place(p.x, p.y);
+          else place(innerWidth - (panel.offsetWidth || 340) - 90, $('bar').getBoundingClientRect().bottom + 10);
+        };
+        head.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button')) return;
+          const r = panel.getBoundingClientRect();
+          grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+          document.body.classList.add('rcdrag');
+          head.setPointerCapture(e.pointerId);
+          e.preventDefault();
+        });
+        head.addEventListener('pointermove', (e) => grab && place(e.clientX - grab.dx, e.clientY - grab.dy));
+        const drop = () => {
+          if (!grab) return;
+          grab = null;
+          document.body.classList.remove('rcdrag');
+          const r = panel.getBoundingClientRect();
+          LS.set('replay-panel', JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) }));
+        };
+        head.addEventListener('pointerup', drop);
+        head.addEventListener('pointercancel', drop);
+        new MutationObserver(() => !panel.hidden && restore()).observe(panel, {
+          attributes: true,
+          attributeFilter: ['hidden'],
+        });
+        addEventListener('resize', () => {
+          if (panel.hidden) return;
+          const r = panel.getBoundingClientRect();
+          place(r.left, r.top);
+        });
+        $('rc-x').onclick = () => {
+          setPick(false);
+          setReplayControls(false);
+        };
+      })();
 
       $('rrj').onclick = async () => {
         const overlay = curOv();
