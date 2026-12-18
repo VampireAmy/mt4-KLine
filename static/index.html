@@ -10,12 +10,16 @@
         --fg: #111;
         --bd: #ddd;
         --bt: #f3f3f3;
+        --chart-text: #555;
+        --chart-font: Georgia, 'Times New Roman', serif;
+        --chart-text-size: 11px;
       }
       body.dark {
         --bg: #000;
         --fg: #ddd;
         --bd: #333;
         --bt: #161616;
+        --chart-text: #aaa;
       }
       html,
       body {
@@ -90,15 +94,25 @@
       }
       #st {
         padding: 2px 8px;
-        font-size: 12px;
         height: 18px;
-        opacity: 0.85;
       }
       #ind,
       #help {
         width: auto;
         height: auto;
-        font-size: 12px;
+      }
+      #chart-readout,
+      #ind,
+      #help,
+      #st {
+        color: var(--chart-text);
+        font-family: var(--chart-font);
+        font-size: var(--chart-text-size);
+      }
+      #ind button,
+      #ind input {
+        color: inherit;
+        font: inherit;
       }
       #help {
         display: none;
@@ -165,8 +179,6 @@
         margin: 2px 0 4px 22px;
       }
       #ind .wme input {
-        font-size: 12px;
-        font-family: inherit;
         width: 170px;
         padding: 2px 5px;
         background: var(--bg);
@@ -800,7 +812,6 @@
         row-gap: 3px;
         align-items: center;
         pointer-events: none;
-        font-size: 12px;
         font-variant-numeric: tabular-nums;
       }
       #candle-readout,
@@ -813,11 +824,12 @@
       #chart-readout span {
         white-space: nowrap;
       }
-      #q .up {
-        color: #089981;
+      #candle-readout {
+        column-gap: 14px;
       }
-      #q .down {
-        color: #f23645;
+      #q {
+        margin-inline-start: auto;
+        justify-content: flex-end;
       }
       .dim {
         opacity: 0.65;
@@ -1305,17 +1317,17 @@
         <canvas id="fg"></canvas>
         <div id="chart-readout">
           <div id="candle-readout" role="group" aria-label="Candle data">
-            <span><span class="dim">Time</span> <span id="bar-time">–</span></span>
-            <span><span class="dim">Open</span> <span id="bar-open">–</span></span>
-            <span><span class="dim">High</span> <span id="bar-high">–</span></span>
-            <span><span class="dim">Low</span> <span id="bar-low">–</span></span>
-            <span><span class="dim">Close</span> <span id="bar-close">–</span></span>
-            <span><span class="dim">Timeframe</span> <span id="bar-timeframe">–</span></span>
+            <span>Time: <span id="bar-time">–</span></span>
+            <span>Open: <span id="bar-open">–</span></span>
+            <span>High: <span id="bar-high">–</span></span>
+            <span>Low: <span id="bar-low">–</span></span>
+            <span>Close: <span id="bar-close">–</span></span>
+            <span>Timeframe: <span id="bar-timeframe">–</span></span>
           </div>
           <div id="q" role="group" aria-label="Quote">
-            <span><span id="bid-label">Bid</span> <b id="bid">–</b></span>
-            <span><span id="ask-label">Ask</span> <b id="ask">–</b></span>
-            <span><span class="dim">Spr</span> <span id="spr">–</span></span>
+            <span>Bid: <span id="bid">–</span></span>
+            <span>Ask: <span id="ask">–</span></span>
+            <span>Spr: <span id="spr">–</span></span>
             <span id="connection" role="img" aria-label="Connecting"></span>
           </div>
         </div>
@@ -1547,7 +1559,6 @@
         ws1 = null,
         loading = true,
         token = 0,
-        lastBid = null,
         dirty = 1,
         sig = '';
       let m1 = [],
@@ -1577,8 +1588,6 @@
       const isReplay = () => replayAt !== null;
       const MINUTE = 60000;
       const QUOTE_COLOURS = { bid: '#089981', ask: '#dc7518' };
-      $('bid-label').style.color = QUOTE_COLOURS.bid;
-      $('ask-label').style.color = QUOTE_COLOURS.ask;
       let liveQuote = null;
       // ---------- chart ----------
       klinecharts.registerIndicator({
@@ -1631,6 +1640,14 @@
       });
       const chart = klinecharts.init('chart');
       chart.setTimezone('UTC'); // timestamps are broker server time, so the chart reads exactly like MT4
+      chart.setCustomApi({
+        formatDate: (_formatter, timestamp, format, type) => {
+          if (!Number.isFinite(timestamp)) return '';
+          if (type !== klinecharts.FormatDateType.XAxis) return fmtD(timestamp);
+          const date = new Date(timestamp);
+          return format === 'HH:mm' ? date.toISOString().slice(11, 16) : formatDay(date);
+        },
+      });
       chart.setStyles({ candle: { tooltip: { showRule: 'none' } } });
       if (VIS.eh) chart.createIndicator('EH', false, { id: 'eh_pane', height: 130 });
       window.addEventListener('resize', () => {
@@ -1783,7 +1800,13 @@
         const P = PAL[t];
         document.body.classList.toggle('dark', t === 'dark');
         $('th').textContent = t === 'dark' ? '\u2600' : '\u263E';
-        const ax = { axisLine: { color: P.grid }, tickLine: { color: P.grid }, tickText: { color: P.tx } };
+        const root = getComputedStyle(document.body);
+        const text = {
+          color: root.getPropertyValue('--chart-text').trim(),
+          family: root.getPropertyValue('--chart-font').trim(),
+          size: parseInt(root.getPropertyValue('--chart-text-size'), 10),
+        };
+        const ax = { axisLine: { color: P.grid }, tickLine: { color: P.grid }, tickText: text };
         chart.setStyles({
           grid: { horizontal: { color: P.grid }, vertical: { color: P.grid } },
           separator: { color: P.grid },
@@ -1801,12 +1824,12 @@
               downWickColor: P.dnb,
               noChangeWickColor: P.upb,
             },
-            tooltip: { text: { color: P.tx } },
+            tooltip: { text },
           },
-          indicator: { tooltip: { text: { color: P.tx } } },
+          indicator: { tooltip: { text } },
           crosshair: {
-            horizontal: { text: { backgroundColor: P.tx } },
-            vertical: { text: { backgroundColor: P.tx } },
+            horizontal: { text: { ...text, color: P.bg, backgroundColor: text.color } },
+            vertical: { text: { ...text, color: P.bg, backgroundColor: text.color } },
           },
         });
         setEH();
@@ -4042,15 +4065,11 @@
         dirty = 1;
         if (!Number.isFinite(bid) || !Number.isFinite(ask)) {
           for (const id of ['bid', 'ask', 'spr']) $(id).textContent = '–';
-          $('bid').className = '';
-          lastBid = null;
           return;
         }
         $('bid').textContent = bid.toFixed(PREC);
         $('ask').textContent = ask.toFixed(PREC);
         $('spr').textContent = Math.round((ask - bid) * 10 ** PREC);
-        $('bid').className = lastBid === null ? '' : bid > lastBid ? 'up' : bid < lastBid ? 'down' : '';
-        lastBid = bid;
       }
 
       function closeFeeds() {
@@ -5185,10 +5204,13 @@
           if (rect.width && rect.height)
             ctx.drawImage(layer, rect.left - bounds.left, rect.top - bounds.top, rect.width, rect.height);
         }
-        ctx.font = '12px system-ui';
+        const readout = getComputedStyle($('chart-readout'));
+        ctx.font = readout.fontSize + ' ' + readout.fontFamily;
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = PAL[theme].tx;
-        for (const field of $('candle-readout').children) {
+        ctx.fillStyle = readout.color;
+        for (const field of $('chart-readout').querySelectorAll(
+          '#candle-readout > span, #q > span:not(#connection)',
+        )) {
           const rect = field.getBoundingClientRect();
           ctx.fillText(field.textContent, rect.left - bounds.left, rect.top - bounds.top + rect.height / 2);
         }
