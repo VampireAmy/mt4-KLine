@@ -11,6 +11,8 @@ timeframe from history + live ticks, and serves them to a KLineChart page:
        {"symbol": "GBPUSD", "tf": "H1"} to switch without reconnecting
   GET  /                                         serves ./static/index.html if present
 
+The export folder is ./data next to this file (or --data-dir).
+
 Timestamps are BROKER SERVER TIME treated as UTC milliseconds, so set the chart
 timezone to UTC and it shows exactly what MT4 shows (no DST shifting of history).
 """
@@ -31,44 +33,9 @@ from fastapi.staticfiles import StaticFiles
 PERIODS = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600, "H4": 14400, "D1": 86400}
 MAX_BARS = 300_000
 PROJECT_DIR = Path(__file__).resolve().parent
-EXPORT_SUBDIR = Path("MQL4/Files/kline")
-TERMINAL_SUBDIR = Path("MetaQuotes/Terminal")
 STATIC_DIR = PROJECT_DIR / "static"
-
-
-def find_data_dir():
-    candidates = [Path.cwd() / EXPORT_SUBDIR, PROJECT_DIR / EXPORT_SUBDIR]
-
-    if appdata := os.environ.get("APPDATA"):
-        terminals = Path(appdata) / TERMINAL_SUBDIR
-        candidates.extend(root / EXPORT_SUBDIR for root in sorted(terminals.glob("*")))
-
-    for name in ("ProgramFiles(x86)", "ProgramFiles", "ProgramW6432"):
-        if program_files := os.environ.get(name):
-            candidates.extend(root / EXPORT_SUBDIR for root in sorted(Path(program_files).glob("*")))
-
-    prefixes = [Path.home() / ".mt4", Path.home() / ".wine"]
-    if prefix := os.environ.get("WINEPREFIX"):
-        prefixes.insert(0, Path(prefix).expanduser())
-
-    for prefix in prefixes:
-        drive = prefix / "drive_c"
-        for pattern in ("users/*/AppData/Roaming/MetaQuotes/Terminal/*", "Program Files*/*"):
-            candidates.extend(root / EXPORT_SUBDIR for root in sorted(drive.glob(pattern)))
-
-    folders = [path for path in candidates if path.is_dir()]
-    # Prefer an export that is ready over an empty folder from another install.
-    for folder in folders:
-        if next(folder.glob("ready_*.txt"), None) is not None:
-            return folder
-    if folders:
-        return folders[0]
-    # The exporter may not have created its subfolder yet.
-    return next((path for path in candidates if path.parent.parent.is_dir()),
-                PROJECT_DIR / EXPORT_SUBDIR)
-
-
-DATA_DIR = find_data_dir()
+DEFAULT_DATA_DIR = PROJECT_DIR / "data"   # the exporter's folder in MT4 is linked to this
+DATA_DIR = DEFAULT_DATA_DIR
 
 
 class Symbol:
@@ -101,7 +68,7 @@ def bar_json(b):
 def read_candles(path):
     rows = []
     try:
-        with open(path) as f:
+        with open(path, encoding="ascii", errors="ignore") as f:
             for line in f:
                 p = line.strip().split(",")
                 if len(p) != 6:
@@ -128,7 +95,7 @@ def check_ready():
         if sym is not None and sym.ready_mtime == mtime:
             continue
         try:
-            with open(rp) as f:
+            with open(rp, encoding="ascii", errors="ignore") as f:
                 offset, digits = f.read().strip().split(",")[:2]
             offset, digits = int(offset), int(digits)
         except (ValueError, OSError):
@@ -292,11 +259,14 @@ if os.path.isdir(STATIC_DIR):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data-dir", type=Path, default=DATA_DIR,
-                    help="MT4 export folder (default: find MQL4/Files/kline in Windows or Wine)")
+    ap.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR,
+                    help="export folder (default: ./data next to this script)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
     DATA_DIR = args.data_dir.expanduser()
+    if not os.path.lexists(DATA_DIR):      # create it so the MT4 folder can be linked to it
+        DATA_DIR.mkdir(parents=True)
+        print(f"created {DATA_DIR} - link MT4's MQL4/Files/kline folder to it")
     print(f"reading {DATA_DIR}, serving http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
